@@ -7,7 +7,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApiDocument(options =>
 {
-    options.Title = "FullStackTemplate API";
+    options.Title = ".NET API";
     options.Version = "v1";
 });
 

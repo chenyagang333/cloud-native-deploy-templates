@@ -1,4 +1,4 @@
-namespace FullStackTemplate.Api;
+namespace Api;
 
 public class WeatherForecast
 {
