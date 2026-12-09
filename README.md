@@ -29,7 +29,7 @@ Each deployable project is an independent unit. Future stacks should follow the 
 
 ## Pipeline
 
-The workflow `.github/workflows/dotnet-api.yml` builds, tests, packages, and deploys only `dotnet/api`. The workflow `.github/workflows/react-web.yml` does the same only for `react/web`.
+The workflow `.github/workflows/dotnet-api.yml` builds, tests, packages, and deploys only `dotnet/api`. The workflow `.github/workflows/react-web.yml` independently builds, tests, packages, and deploys only `react/web`. The React unit contains no API proxy or backend dependency.
 
 1. Runs each unit's test/build for pull requests and pushes that affect the unit.
 2. Builds an immutable Linux container image for each commit:
@@ -95,13 +95,6 @@ pnpm install
 pnpm run dev
 ```
 
-Refresh the generated API client from a running API:
-
-```bash
-cd react/web
-pnpm run pull-api
-```
-
 ## Verification and Operations
 
 After deployment:
@@ -114,8 +107,7 @@ docker compose logs --tail=100 api
 cd /opt/deploy/react-web
 docker compose ps
 docker compose logs --tail=100 web
-curl -fsS http://localhost/health
-curl -fsS http://localhost/api/weatherforecast
+curl -fsS http://localhost/
 ```
 
 For rollback, deploy the workflow at the desired commit SHA. The deployment uses the SHA as `TAG`, so it does not depend on the mutable `latest` tag.

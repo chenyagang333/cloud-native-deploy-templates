@@ -7,9 +7,6 @@ GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
 TAG="${TAG:?TAG is required}"
 HTTP_PORT="${HTTP_PORT:-80}"
 
-docker network inspect template-deployment >/dev/null 2>&1 ||
-  docker network create template-deployment
-
 printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
 
 cat > .env <<EOF

@@ -9,10 +9,3 @@ services:
     tmpfs:
       - /var/cache/nginx
       - /var/run
-    networks:
-      - deployment
-
-networks:
-  deployment:
-    external: true
-    name: template-deployment
