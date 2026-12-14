@@ -1,15 +1,13 @@
-name: .NET API
+name: React SPA (VM Docker)
 
 on:
   pull_request:
     paths:
-      - "dotnet/api/**"
-      - "dotnet/app.slnx"
+      - "src/react-spa/**"
   push:
     branches: [main]
     paths:
-      - "dotnet/api/**"
-      - "dotnet/app.slnx"
+      - "src/react-spa/**"
   workflow_dispatch:
 
 permissions:
@@ -22,15 +20,24 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/react-spa
     steps:
       - uses: actions/checkout@v4
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
+      - uses: pnpm/action-setup@v4
         with:
-          dotnet-version: "10.0.x"
-      - run: dotnet restore dotnet/app.slnx
-      - run: dotnet build dotnet/app.slnx --configuration Release --no-restore
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: src/react-spa/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run build
       - uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
         if: github.event_name != 'pull_request'
@@ -43,7 +50,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-api
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
           tags: |
             type=sha,format=long,prefix=
             type=sha,format=short,prefix=sha-
@@ -51,8 +58,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./dotnet
-          file: ./dotnet/api/Dockerfile
+          context: ./src/react-spa
+          file: ./src/react-spa/deploy/vm-docker/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -65,34 +72,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Sync API deployment unit
+      - name: Sync React SPA deployment unit
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          source: dotnet/api/deploy/docker-compose.yml,dotnet/api/deploy/.env.example,dotnet/api/deploy/deploy.sh
-          target: ${{ vars.DOTNET_API_DEPLOY_DIR }}
-          strip_components: 3
-      - name: Deploy API
+          source: src/react-spa/deploy/vm-docker/docker-compose.yml,src/react-spa/deploy/vm-docker/.env.example,src/react-spa/deploy/vm-docker/deploy.sh
+          target: ${{ vars.REACT_SPA_DEPLOY_DIR }}
+          strip_components: 4
+      - name: Deploy React SPA
         uses: appleboy/ssh-action@v1.2.0
         env:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TAG: ${{ github.sha }}
-          DOTNET_API_DEPLOY_DIR: ${{ vars.DOTNET_API_DEPLOY_DIR }}
+          HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
+          REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_API_DEPLOY_DIR
+          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,HTTP_PORT,REACT_SPA_DEPLOY_DIR
           script: |
             set -euo pipefail
             GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
-            cd "${DOTNET_API_DEPLOY_DIR}"
+            cd "${REACT_SPA_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG
+            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG HTTP_PORT
             ./deploy.sh

@@ -1,7 +1,7 @@
 services:
   api:
-    image: ghcr.io/${GHCR_OWNER}/dotnet-api:${TAG}
-    container_name: dotnet-api
+    image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
+    container_name: dotnet-webapi
     environment:
       - ASPNETCORE_URLS=http://+:8080
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}

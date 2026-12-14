@@ -1,74 +1,82 @@
-# .NET 10 + React Docker VM Deployment Template
+# .NET WebAPI + React SPA Docker VM Deployment Template
 
-This template uses technology names for source-layout boundaries and GitHub Actions for build, test, package, and VM deployment.
+This repository separates application source code from deployment targets:
 
 ```text
 .
-├── dotnet/
-│   ├── app.slnx
-│   └── api/
-│       ├── Dockerfile
+├── src/
+│   ├── dotnet-webapi/
+│   │   └── deploy/
+│   │       └── vm-docker/
+│   └── react-spa/
 │       └── deploy/
-│           ├── docker-compose.yml
-│           ├── .env.example
-│           └── deploy.sh
-├── react/
-│   └── web/
-│       ├── Dockerfile
-│       └── deploy/
-│           ├── docker-compose.yml
-│           ├── .env.example
-│           └── deploy.sh
+│           └── vm-docker/
 └── .github/
     └── workflows/
-        ├── dotnet-api.yml
-        └── react-web.yml
+        ├── dotnet-webapi-vm.yml
+        └── react-spa-vm.yml
 ```
 
-Each deployable project is an independent unit. Future stacks should follow the same pattern: `java/api/`, `golang/api/`, `vue/web/`, `python/api/`, and so on.
+Each application has one source tree and independent deployment units colocated with that application. Kubernetes or another deployment target can be added under `src/<application>/deploy/` without duplicating application source code.
+
+## Architecture
+
+The repository follows a source-and-deployment separation:
+
+- `src/<application>/` contains application code and source-level build configuration.
+- `src/<application>/deploy/<target>/` contains Dockerfiles, Compose files, scripts, environment examples, and target-specific manifests for that application.
+- `.github/workflows/<application>-<target>.yml` connects an application source directory to one deployment target.
+
+Names use lowercase DNS-compatible words separated by hyphens. Applications use `dotnet-webapi` and `react-spa` because this repository is a technology-template catalog. Future business services should preferably use role-oriented names such as `catalog-service` or `billing-service`.
+
+For example, adding Kubernetes support does not duplicate React or .NET source code. It adds deployment units such as `src/react-spa/deploy/k8s/` or `src/dotnet-webapi/deploy/k8s/`, while the existing source remains at the application root.
+
+Docker build context is the application source root, for example `./src/react-spa`. Its Dockerfile is resolved from `src/react-spa/deploy/vm-docker/Dockerfile`, and all Dockerfile paths are relative to the application context. This keeps deployment configuration attached to the application and makes it easy to extract the complete application unit later.
+
+The repository uses `deploy/` rather than `.deploy/` because deployment assets are project content, not hidden tool configuration. The workflow names and directory names intentionally emphasize different dimensions:
+
+- Workflow: `<application>-<deployment-target>` because it represents an executable build/deploy unit.
+- Directory: `src/<application>/deploy/<target>/` because deployment assets travel with the application.
 
 ## Pipeline
 
-The workflow `.github/workflows/dotnet-api.yml` builds, tests, packages, and deploys only `dotnet/api`. The workflow `.github/workflows/react-web.yml` independently builds, tests, packages, and deploys only `react/web`. The React unit contains no API proxy or backend dependency.
+- `.github/workflows/dotnet-webapi-vm.yml` builds and deploys `src/dotnet-webapi` and `src/dotnet-webapi/deploy/vm-docker`.
+- `.github/workflows/react-spa-vm.yml` builds and deploys `src/react-spa` and `src/react-spa/deploy/vm-docker`.
+- Pull requests validate builds but do not publish or deploy images.
+- Pushes to `main` and manual runs publish immutable commit-SHA images:
+  - `ghcr.io/<owner>/dotnet-webapi:<commit-sha>`
+  - `ghcr.io/<owner>/react-spa:<commit-sha>`
 
-1. Runs each unit's test/build for pull requests and pushes that affect the unit.
-2. Builds an immutable Linux container image for each commit:
-   - `ghcr.io/<owner>/dotnet-api:<commit-sha>`
-   - `ghcr.io/<owner>/react-web:<commit-sha>`
-3. Pushes images to GHCR on pushes to `main` and manual runs.
-4. Syncs only that unit's `deploy/` directory to its own VM directory.
-5. Logs in to GHCR on the VM and runs that unit's `deploy.sh` with the commit SHA.
-
-Pull-request builds are validated but images are not published.
+The workflows sync only the affected deployment unit to the VM and run its `deploy.sh` script.
 
 ## GitHub Configuration
 
 Create these **Repository variables**:
 
-| Name                    | Example                  | Description                    |
-| ----------------------- | ------------------------ | ------------------------------ |
-| `DOTNET_API_DEPLOY_DIR` | `/opt/deploy/dotnet-api` | .NET API deployment directory  |
-| `REACT_WEB_DEPLOY_DIR`  | `/opt/deploy/react-web`  | React Web deployment directory |
-| `HTTP_PORT`             | `80`                     | Public HTTP port               |
+| Name | Example | Description |
+|---|---|---|
+| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | .NET WebAPI deployment directory |
+| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | React SPA deployment directory |
+| `HTTP_PORT` | `80` | Public HTTP port |
 
 Create these **Repository secrets**:
 
-| Name            | Description                                          |
-| --------------- | ---------------------------------------------------- |
-| `VM_HOST`       | VM IP address or hostname                            |
-| `VM_USER`       | SSH user                                             |
-| `VM_SSH_PORT`   | SSH port, normally `22`                              |
-| `VM_SSH_KEY`    | OpenSSH private key                                  |
-| `GHCR_USERNAME` | GitHub username that can read the packages           |
-| `GHCR_TOKEN`    | Fine-grained PAT or classic PAT with `read:packages` |
+| Name | Description |
+|---|---|
+| `VM_HOST` | VM IP address or hostname |
+| `VM_USER` | SSH user |
+| `VM_SSH_PORT` | SSH port, normally `22` |
+| `VM_SSH_KEY` | OpenSSH private key |
+| `GHCR_USERNAME` | GitHub username that can read the packages |
+| `GHCR_TOKEN` | Fine-grained PAT or classic PAT with `read:packages` |
 
-The workflow pushes with the built-in `GITHUB_TOKEN`. Configure GHCR package visibility and access under the repository or organization package settings. Package names are normalized to lowercase automatically.
+The workflow pushes with the built-in `GITHUB_TOKEN`. Configure GHCR package visibility and access under the repository or organization package settings.
 
 Initialize the VM:
 
 ```bash
-sudo mkdir -p /opt/deploy/dotnet-api /opt/deploy/react-web
-sudo chown "$USER:$USER" /opt/deploy/dotnet-api /opt/deploy/react-web
+sudo mkdir -p /opt/deploy/dotnet-webapi /opt/deploy/react-spa
+sudo chown "$USER:$USER" /opt/deploy/dotnet-webapi /opt/deploy/react-spa
 sudo apt-get update
 sudo apt-get install -y docker.io docker-compose-v2
 sudo usermod -aG docker "$USER"
@@ -78,21 +86,28 @@ Open ports `22` and `80` in the VM firewall/security group.
 
 ## Local Development
 
-Run the .NET API:
+Run the .NET WebAPI:
 
 ```bash
-cd dotnet/api
+cd src/dotnet-webapi
 dotnet run --urls http://localhost:5100 --environment Development
 ```
 
 Swagger: `http://localhost:5100/swagger`
 
-Run the React app:
+Run the React SPA:
 
 ```bash
-cd react/web
+cd src/react-spa
 pnpm install
 pnpm run dev
+```
+
+Build the containers from the repository root:
+
+```bash
+docker build -f src/dotnet-webapi/deploy/vm-docker/Dockerfile -t dotnet-webapi:local src/dotnet-webapi
+docker build -f src/react-spa/deploy/vm-docker/Dockerfile -t react-spa:local src/react-spa
 ```
 
 ## Verification and Operations
@@ -100,14 +115,12 @@ pnpm run dev
 After deployment:
 
 ```bash
-cd /opt/deploy/dotnet-api
+cd /opt/deploy/dotnet-webapi
 docker compose ps
 docker compose logs --tail=100 api
 
-cd /opt/deploy/react-web
+cd /opt/deploy/react-spa
 docker compose ps
 docker compose logs --tail=100 web
 curl -fsS http://localhost/
 ```
-
-For rollback, deploy the workflow at the desired commit SHA. The deployment uses the SHA as `TAG`, so it does not depend on the mutable `latest` tag.
