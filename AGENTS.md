@@ -8,11 +8,14 @@
 
 ## Architecture
 
-- Keep application source and deployment configuration together in `src/<application>/deploy/<target>/`.
+- Keep deployment configuration with the concrete application project.
+- Framework-only projects use `src/<application>/deploy/<target>/`; solution-based projects use `src/<application>/<Project>/deploy/<target>/`.
+- For .NET applications, keep the solution above its project directories: `src/<application>/<application>.slnx` plus `src/<application>/<Project>/`.
+- Name the main WebAPI project `Api`; keep the outer template name in kebab-case, for example `dotnet-webapi`.
 - Keep deployment configuration project-scoped so each application is independently reusable.
 - Do not duplicate application source code for VM, Docker, Kubernetes, or other deployment targets.
 - An application's deployment target owns its Dockerfile, Compose file, scripts, environment examples, and platform manifests.
-- Future deployment targets belong under `src/<application>/deploy/`, for example `src/dotnet-webapi/deploy/k8s/`.
+- Future deployment targets belong with the concrete project, for example `src/react-spa/deploy/k8s/` or `src/dotnet-webapi/Api/deploy/k8s/`.
 - Use the visible name `deploy/`, not `.deploy/`; hidden directories should be reserved for tool or platform configuration.
 
 ## Naming
@@ -22,28 +25,31 @@
   - `.NET WebAPI`: `dotnet-webapi`
   - React single-page application: `react-spa`
 - Name GitHub Actions workflows as `<application>-<deployment-target>.yml`, for example `dotnet-webapi-vm.yml`.
-- Deployment directories use `src/<application>/deploy/<target>/`, for example `src/dotnet-webapi/deploy/vm-docker`.
+- React deployment directories use `src/<application>/deploy/<target>/`; .NET deployment directories use `src/<application>/<Project>/deploy/<target>/`.
 - Prefer clear role-oriented names such as `catalog-service` or `billing-service` for business services. Avoid framework-only names when they obscure the service's responsibility.
-- Workflow names describe the action unit as `<application>-<deployment-target>.yml`; deployment directories describe assets as `src/<application>/deploy/<target>/`. This name/order difference is intentional.
+- Workflow names describe the action unit as `<application>-<deployment-target>.yml`; deployment directories describe assets relative to the concrete project. This name/order difference is intentional.
 
 ## Adding an Application
 
-Create one source directory at `src/<application>/` and one deployment unit at `src/<application>/deploy/<target>/`.
+Create one source directory at `src/<application>/` and place deployment assets with the concrete project.
 
 - Put build and test code only in the source directory.
 - Set Docker build context to the application source root `src/<application>/`.
-- Write Dockerfile source paths relative to `src/<application>/`, not relative to the Dockerfile's `deploy/<target>/` directory.
-- For an application-local `.dockerignore`, place it at `src/<application>/` and rely on Docker's build-context behavior.
-- Put platform configuration and Docker build instructions under `src/<application>/deploy/<target>/`.
+- For .NET, set Docker build context to `src/<application>/<Project>/` and CI restore/build to the concrete `.csproj`; use `.slnx` for local IDE and solution-level test workflows.
+- Write Dockerfile source paths relative to the concrete Docker context, not relative to the Dockerfile's `deploy/<target>/` directory.
+- Place an application-local `.dockerignore` at the Docker build-context root.
+- Put platform configuration and Docker build instructions in the concrete project's `deploy/<target>/` directory.
 - Add an application-and-target workflow under `.github/workflows/`.
 - Add a `push.paths` and `pull_request.paths` filter covering `src/<application>/**`.
-- Sync only `src/<application>/deploy/<target>/` files and use `strip_components: 4` for VM/Docker deployment units.
+- Sync only the application deployment unit and set `strip_components` to the VM/Docker source path depth:
+  - `src/<application>/deploy/<target>/`: 4 components
+  - `src/<application>/<Project>/deploy/<target>/`: 5 components
 - Use immutable commit-SHA container tags and keep the `latest` tag optional.
 - Do not add a separate copy of the source tree for each deployment target.
 
 ## Adding a Deployment Target
 
-- Create `src/<application>/deploy/<target>/` for each application supported by the target.
+- Create the target directory beside the concrete project: `src/<application>/deploy/<target>/` or `src/<application>/<Project>/deploy/<target>/`.
 - Keep source-build behavior unchanged unless a target genuinely requires a new build artifact.
 - Add or update the application workflow for that target using `<application>-<target>.yml`.
 - Keep the same container image and source tag contract unless the target requires a deliberate compatibility change.
@@ -51,7 +57,7 @@ Create one source directory at `src/<application>/` and one deployment unit at `
 ## Validation
 
 - Before completing source or Docker build changes, run the smallest relevant build and test commands.
-- For .NET changes, restore and build `src/dotnet-webapi/app.slnx` in Release configuration.
+- For .NET changes, restore and build `src/dotnet-webapi/Api/Api.csproj` in Release configuration.
 - For React changes, run `pnpm install --frozen-lockfile`, `pnpm run lint`, and `pnpm run build` in `src/react-spa`.
 - When Docker is available, validate changed Dockerfiles and Compose files locally.
 - Update README and workflow path filters whenever source or deployment paths change.

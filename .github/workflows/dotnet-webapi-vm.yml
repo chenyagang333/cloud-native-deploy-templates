@@ -27,8 +27,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - run: dotnet restore src/dotnet-webapi/app.slnx
-      - run: dotnet build src/dotnet-webapi/app.slnx --configuration Release --no-restore
+      - run: dotnet restore src/dotnet-webapi/Api/Api.csproj
+      - run: dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
       - uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
         if: github.event_name != 'pull_request'
@@ -49,8 +49,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./src/dotnet-webapi
-          file: ./src/dotnet-webapi/deploy/vm-docker/Dockerfile
+          context: ./src/dotnet-webapi/Api
+          file: ./src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -70,9 +70,9 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          source: src/dotnet-webapi/deploy/vm-docker/docker-compose.yml,src/dotnet-webapi/deploy/vm-docker/.env.example,src/dotnet-webapi/deploy/vm-docker/deploy.sh
+          source: src/dotnet-webapi/Api/deploy/vm-docker/docker-compose.yml,src/dotnet-webapi/Api/deploy/vm-docker/.env.example,src/dotnet-webapi/Api/deploy/vm-docker/deploy.sh
           target: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
-          strip_components: 4
+          strip_components: 5
       - name: Deploy API
         uses: appleboy/ssh-action@v1.2.0
         env:
