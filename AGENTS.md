@@ -24,7 +24,7 @@
 - Name applications by technology and responsibility when this repository serves as a technology template:
   - `.NET WebAPI`: `dotnet-webapi`
   - React single-page application: `react-spa`
-- Name GitHub Actions workflows as `<application>-<deployment-target>.yml`, for example `dotnet-webapi-vm.yml`.
+- Name GitHub Actions workflows as `<application>-<deployment-target>.yml`, for example `dotnet-webapi-vm-docker.yml`.
 - React deployment directories use `src/<application>/deploy/<target>/`; .NET deployment directories use `src/<application>/<Project>/deploy/<target>/`.
 - Prefer clear role-oriented names such as `catalog-service` or `billing-service` for business services. Avoid framework-only names when they obscure the service's responsibility.
 - Workflow names describe the action unit as `<application>-<deployment-target>.yml`; deployment directories describe assets relative to the concrete project. This name/order difference is intentional.

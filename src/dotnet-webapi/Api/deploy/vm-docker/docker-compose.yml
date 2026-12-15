@@ -2,15 +2,6 @@ services:
   api:
     image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
     container_name: dotnet-webapi
-    environment:
-      - ASPNETCORE_URLS=http://+:8080
-      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
     restart: unless-stopped
     networks:
       - deployment

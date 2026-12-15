@@ -14,7 +14,6 @@ printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --passw
 cat > .env <<EOF
 GHCR_OWNER=${GHCR_OWNER}
 TAG=${TAG}
-ASPNETCORE_ENVIRONMENT=Production
 EOF
 
 docker compose pull

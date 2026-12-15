@@ -1,4 +1,4 @@
-name: React SPA (VM Docker)
+name: Deploy React SPA to VM with Docker
 
 on:
   pull_request:
@@ -29,10 +29,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12.29.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26.15.0"
           cache: pnpm
           cache-dependency-path: src/react-spa/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile

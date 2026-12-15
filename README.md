@@ -1,5 +1,7 @@
 # .NET WebAPI + React SPA Docker VM Deployment Template
 
+[English](README.md) | [中文](README.zh-CN.md)
+
 This repository separates application source code from deployment targets:
 
 ```text
@@ -15,8 +17,8 @@ This repository separates application source code from deployment targets:
 │           └── vm-docker/
 └── .github/
     └── workflows/
-        ├── dotnet-webapi-vm.yml
-        └── react-spa-vm.yml
+        ├── dotnet-webapi-vm-docker.yml
+        └── react-spa-vm-docker.yml
 ```
 
 Each application has one source tree and independent deployment units colocated with the concrete project. Kubernetes or another deployment target can be added under `src/react-spa/deploy/` or `src/dotnet-webapi/Api/deploy/` without duplicating application source code.
@@ -44,8 +46,8 @@ The repository uses `deploy/` rather than `.deploy/` because deployment assets a
 
 ## Pipeline
 
-- `.github/workflows/dotnet-webapi-vm.yml` builds `src/dotnet-webapi/Api/Api.csproj`, packages context `src/dotnet-webapi/Api`, and deploys `src/dotnet-webapi/Api/deploy/vm-docker`.
-- `.github/workflows/react-spa-vm.yml` builds and deploys `src/react-spa` and `src/react-spa/deploy/vm-docker`.
+- `.github/workflows/dotnet-webapi-vm-docker.yml` builds `src/dotnet-webapi/Api/Api.csproj`, packages context `src/dotnet-webapi/Api`, and deploys `src/dotnet-webapi/Api/deploy/vm-docker`.
+- `.github/workflows/react-spa-vm-docker.yml` builds and deploys `src/react-spa` and `src/react-spa/deploy/vm-docker`.
 - Pull requests validate builds but do not publish or deploy images.
 - Pushes to `main` and manual runs publish immutable commit-SHA images:
   - `ghcr.io/<owner>/dotnet-webapi:<commit-sha>`
@@ -55,38 +57,8 @@ The workflows sync only the affected deployment unit to the VM and run its `depl
 
 ## GitHub Configuration
 
-Create these **Repository variables**:
-
-| Name | Example | Description |
-|---|---|---|
-| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | .NET WebAPI deployment directory |
-| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | React SPA deployment directory |
-| `HTTP_PORT` | `80` | Public HTTP port |
-
-Create these **Repository secrets**:
-
-| Name | Description |
-|---|---|
-| `VM_HOST` | VM IP address or hostname |
-| `VM_USER` | SSH user |
-| `VM_SSH_PORT` | SSH port, normally `22` |
-| `VM_SSH_KEY` | OpenSSH private key |
-| `GHCR_USERNAME` | GitHub username that can read the packages |
-| `GHCR_TOKEN` | Fine-grained PAT or classic PAT with `read:packages` |
-
-The workflow pushes with the built-in `GITHUB_TOKEN`. Configure GHCR package visibility and access under the repository or organization package settings.
-
-Initialize the VM:
-
-```bash
-sudo mkdir -p /opt/deploy/dotnet-webapi /opt/deploy/react-spa
-sudo chown "$USER:$USER" /opt/deploy/dotnet-webapi /opt/deploy/react-spa
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2
-sudo usermod -aG docker "$USER"
-```
-
-Open ports `22` and `80` in the VM firewall/security group.
+- [React SPA VM/Docker GitHub and VM configuration guide](src/react-spa/deploy/vm-docker/CONFIGURATION.md)
+- [.NET WebAPI VM/Docker GitHub and VM configuration guide](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.md)
 
 ## Local Development
 

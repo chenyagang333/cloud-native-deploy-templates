@@ -1,4 +1,4 @@
-name: .NET WebAPI (VM Docker)
+name: Deploy .NET WebAPI to VM with Docker
 
 on:
   pull_request:
