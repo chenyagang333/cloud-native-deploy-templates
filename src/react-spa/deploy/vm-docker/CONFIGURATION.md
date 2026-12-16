@@ -1,101 +1,180 @@
-# React SPA: GitHub and VM configuration guide
+# React SPA: Beginner GitHub and VM Setup Guide
 
 [English](CONFIGURATION.md) | [中文](CONFIGURATION.zh-CN.md)
 
-This guide covers the configuration required before running `react-spa-vm-docker.yml`.
+This guide explains how to configure GitHub Actions and a Linux VM so this React SPA is built by GitHub, stored in GHCR, and deployed with Docker Compose.
 
-## 1. Prepare Docker package access
+## Before You Start
 
-GitHub Actions builds and pushes images to GitHub Container Registry (GHCR).
+You need:
 
-1. Open the repository's **Settings**.
-2. Open **Actions** > **General**.
-3. Set **Workflow permissions** to **Read and write permissions**.
-4. Open **Packages** under the repository owner's package settings.
-5. Create or confirm these packages:
-   - `react-spa`
-6. Set package visibility according to your deployment needs.
-7. Grant the repository read/write access to each package.
+- A GitHub repository containing this project.
+- A Linux VM with a public IP address or hostname.
+- SSH access to the VM.
+- Permission to open VM firewall ports.
+- A GitHub account that can create repository variables and secrets.
 
-The workflows use `GITHUB_TOKEN` to publish packages. The VM uses a separate read credential.
+The deployment uses ports:
 
-## 2. Create a read credential for the VM
+| Port | Purpose |
+|---|---|
+| `22` | SSH used by GitHub Actions |
+| `80` | React SPA HTTP traffic |
+| `443` | HTTPS, optional |
 
-Create a GitHub Personal Access Token (PAT) that can read GHCR packages.
+The React container listens internally on port `80`. The VM can publish it to another host port through `HTTP_PORT`.
 
-For a fine-grained PAT, grant repository/package access with:
+## Part 1: GitHub package permissions
 
-- `read:packages`
+### 1. Allow GitHub Actions to publish packages
 
-For a classic PAT, enable:
+1. Open the repository on GitHub.
+2. Click **Settings**.
+3. Click **Actions** in the left menu.
+4. Click **General**.
+5. Under **Workflow permissions**, select **Read and write permissions**.
+6. Click **Save**.
 
-- `read:packages`
+This allows the workflow's built-in `GITHUB_TOKEN` to push `react-spa` to GHCR.
 
-Record both values:
+### 2. Check package access
 
-- The GitHub username or organization account.
-- The PAT value.
+After the first workflow successfully publishes a package:
 
-Do not place the PAT in repository files or Docker Compose files.
+1. Open the repository on GitHub.
+2. Click **Packages** from the repository or account page.
+3. Open `react-spa`.
+4. Open **Package settings**.
+5. Keep public visibility only if the VM and public users should be able to pull it without GitHub authentication.
+6. For a private package, grant the repository or account package read access.
 
-## 3. Create an SSH key for GitHub Actions
+The VM still uses `GHCR_USERNAME` and `GHCR_TOKEN` to log in. The GitHub Actions publishing step uses `GITHUB_TOKEN`.
 
-On a trusted workstation:
+## Part 2: Create a GitHub PAT for VM image pulling
+
+Create a Personal Access Token that can read packages.
+
+### Fine-grained PAT
+
+1. Open GitHub.
+2. Click the profile picture.
+3. Open **Settings**.
+4. Open **Developer settings**.
+5. Open **Personal access tokens**.
+6. Open **Fine-grained tokens**.
+7. Generate a token.
+8. Select this repository or the required organization/package scope.
+9. Grant `read:packages`.
+10. Copy the token immediately.
+
+### Classic PAT
+
+1. Open **Settings** > **Developer settings** > **Personal access tokens** > **Tokens (classic)**.
+2. Generate a new token.
+3. Select `read:packages`.
+4. Copy the token immediately.
+
+Do not put this token in Git, Dockerfile, Compose, `.env`, or screenshots.
+
+## Part 3: Create an SSH key for GitHub Actions
+
+Run this on the workstation where you normally use SSH:
 
 ```bash
-ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-deploy"
+ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-react-deploy"
 ```
 
-Copy the public key to the VM:
+Press Enter to accept the default options. A password is optional but may require extra handling by automated SSH.
+
+This creates:
+
+- `deploy-vm-key`: private key.
+- `deploy-vm-key.pub`: public key.
+
+### Add the public key to the VM
+
+On the workstation:
 
 ```bash
 ssh-copy-id -i deploy-vm-key.pub <VM_USER>@<VM_HOST>
 ```
 
-If `ssh-copy-id` is unavailable, append `deploy-vm-key.pub` to the VM user's `~/.ssh/authorized_keys` and set permissions:
+Replace:
+
+- `<VM_USER>` with the Linux SSH username.
+- `<VM_HOST>` with the VM IP address or hostname.
+
+If `ssh-copy-id` is unavailable, manually add the public key to `~/.ssh/authorized_keys` on the VM:
 
 ```bash
+mkdir -p ~/.ssh
+nano ~/.ssh/authorized_keys
 chmod 700 ~/.ssh
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-Keep `deploy-vm-key` private. It becomes the `VM_SSH_KEY` repository secret.
+Test login:
 
-## 4. Create GitHub repository variables
+```bash
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
 
-Open **Settings** > **Secrets and variables** > **Actions** > **Variables**, then add:
+Keep `deploy-vm-key` private. The `.pub` file is not a secret and is safe to place on the VM.
 
-| Variable | Example | Purpose |
+## Part 4: Add GitHub repository variables
+
+Open **Repository Settings** > **Secrets and variables** > **Actions** > **Variables**.
+
+Add:
+
+| Variable | Example | Meaning |
 |---|---|---|
-| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | React deployment directory on the VM |
-| `HTTP_PORT` | `80` | Host port exposed by React Nginx |
+| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | Directory on the VM containing the deployment files |
+| `HTTP_PORT` | `80` | Public VM port that maps to container port `80` |
 
-Create environment variables if you use a GitHub Environment; otherwise repository variables are sufficient.
+For each variable:
 
-## 5. Create GitHub repository secrets
+1. Click **New repository variable**.
+2. Enter the exact name.
+3. Enter the value.
+4. Click **Add variable**.
 
-Open **Secrets and variables** > **Actions** > **Secrets**, then add:
+Do not store SSH private keys or the PAT in variables. Variables are not encrypted secrets.
+
+## Part 5: Add GitHub repository secrets
+
+Open **Repository Settings** > **Secrets and variables** > **Actions** > **Secrets**.
+
+Add:
 
 | Secret | Value |
 |---|---|
+| `VM_SSH_KEY` | Complete contents of the private `deploy-vm-key` file |
 | `VM_HOST` | VM IP address or hostname |
-| `VM_USER` | Linux user used by SSH |
+| `VM_USER` | SSH username |
 | `VM_SSH_PORT` | SSH port, normally `22` |
-| `VM_SSH_KEY` | Private key generated in step 3 |
-| `GHCR_USERNAME` | GitHub username or organization owner |
+| `GHCR_USERNAME` | GitHub username or lowercase organization name |
 | `GHCR_TOKEN` | PAT with `read:packages` |
 
-Secrets are encrypted by GitHub Actions and should never be committed to the repository.
-
-## 6. Prepare the VM
-
-Connect as a user with sudo access:
+To add `VM_SSH_KEY`:
 
 ```bash
-ssh <VM_USER>@<VM_HOST>
+cat deploy-vm-key
 ```
 
-Install Docker and Docker Compose:
+Copy everything from `-----BEGIN OPENSSH PRIVATE KEY-----` through `-----END OPENSSH PRIVATE KEY-----`, including both lines.
+
+For `VM_SSH_PORT`, use the repository variable instead of a secret unless you need environment-specific encryption.
+
+## Part 6: Prepare the Linux VM
+
+Connect to the VM:
+
+```bash
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
+
+### Install Docker
 
 ```bash
 sudo apt-get update
@@ -104,18 +183,34 @@ sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 ```
 
-Log out and reconnect so the Docker group assignment takes effect.
+Disconnect and reconnect:
 
-Create deployment directories:
+```bash
+exit
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
+
+Test Docker:
+
+```bash
+docker ps
+docker compose version
+```
+
+If `docker ps` fails with a permission error, confirm the Docker group change with `groups` and reconnect again.
+
+### Create the deployment directory
 
 ```bash
 sudo mkdir -p /opt/deploy/react-spa
 sudo chown "$USER:$USER" /opt/deploy/react-spa
 ```
 
-## 7. Configure firewall and ports
+The workflow copies `docker-compose.yml`, `.env.example`, and `deploy.sh` into this directory automatically.
 
-On Ubuntu:
+## Part 7: Open VM firewall ports
+
+For Ubuntu UFW:
 
 ```bash
 sudo ufw allow 22/tcp
@@ -124,54 +219,69 @@ sudo ufw enable
 sudo ufw status
 ```
 
-Also open these ports in the cloud provider or physical network firewall:
-
-- TCP `22` for SSH.
-- TCP `80` for React HTTP traffic.
-- TCP `443` when HTTPS is configured.
-
-Restrict SSH access to trusted source addresses when possible.
-
-## 8. Run the deployment workflow
-
-1. Push a change under `src/react-spa/**`.
-2. Open **Actions** in GitHub.
-3. Select `Deploy React SPA to VM with Docker`.
-4. Confirm that the pull request validation workflow uses a successful build.
-5. For a manual run, select **Run workflow** and choose `main`.
-
-Pushes to `main` and manual runs publish the image and deploy it to the VM.
-
-## 9. Verify deployment
-
-React SPA:
+If using port `443` with HTTPS, also run:
 
 ```bash
-curl -I http://<VM_HOST>:<HTTP_PORT>/
-docker ps --filter name=react-spa
-docker logs react-spa
+sudo ufw allow 443/tcp
 ```
 
-## 10. Optional HTTPS and domain configuration
+Open matching ports in the cloud provider firewall or security group.
 
-For a public deployment, configure DNS for a domain or subdomain and add an HTTPS reverse proxy in front of Docker. The proxy should:
+## Part 8: Run the workflow
 
-- Forward port `80` traffic to the React container or HTTP redirect target.
-- Terminate HTTPS on port `443`.
-- Route application API paths to the `.NET API` container if the API is deployed behind the same proxy.
+Push a change under `src/react-spa/**` to `main`, or run manually:
 
-## 11. Rollback
+1. Open the repository.
+2. Click **Actions**.
+3. Select **Deploy React SPA to VM with Docker**.
+4. Click **Run workflow**.
+5. Select `main`.
+6. Click the green **Run workflow** button.
 
-Both workflows tag images with immutable Git commit SHAs.
+Pull requests build and validate only. They do not publish or deploy.
 
-To run a previous React image:
+GitHub Actions builds the image and pushes tags such as:
+
+- Full commit SHA.
+- Short commit SHA prefixed with `sha-`.
+- `latest`, for pushes to `main`.
+
+The deploy job copies the React deployment files to `REACT_SPA_DEPLOY_DIR`, logs in to GHCR on the VM, pulls the commit-SHA image, and recreates the container.
+
+## Part 9: Verify the deployment
+
+On GitHub:
+
+1. Open **Actions**.
+2. Open the latest workflow run.
+3. Confirm both the build and deploy jobs complete successfully.
+
+On the VM:
 
 ```bash
 cd /opt/deploy/react-spa
-export GHCR_OWNER="<github-owner>"
-export TAG="<previous-commit-sha>"
+docker compose ps
+docker compose logs --tail=100 web
+curl -I http://127.0.0.1:80/
+```
+
+From a browser or workstation:
+
+```text
+http://<VM_HOST>:<HTTP_PORT>/
+```
+
+If `HTTP_PORT` is `80`, use `http://<VM_HOST>/`.
+
+## Part 10: Roll back
+
+Find a previous commit SHA from GitHub or the workflow run.
+
+```bash
+cd /opt/deploy/react-spa
+export GHCR_OWNER="<github-owner-in-lowercase>"
+export TAG="<previous-full-or-short-commit-sha>"
 export HTTP_PORT="80"
 docker compose pull
 docker compose up -d --force-recreate
 ```
-

@@ -1,88 +1,202 @@
-# .NET WebAPI：GitHub 和虚拟机配置指南
+# .NET WebAPI：给小白看的 GitHub 和虚拟机配置指南
 
 [English](CONFIGURATION.md) | [中文](CONFIGURATION.zh-CN.md)
 
-本指南说明运行 `dotnet-webapi-vm-docker.yml` 前需要完成的配置。
+本指南只讲一个目标：让 GitHub 自动构建 .NET WebAPI，把镜像放进 GHCR，再由虚拟机使用 Docker Compose 自动运行。
 
-## 1. 准备 Docker 镜像访问权限
+## 开始前需要准备什么
 
-GitHub Actions 会构建并将镜像推送到 GHCR。
+- 一个 GitHub 仓库。
+- 一台可以通过 SSH 登录的 Linux 虚拟机。
+- 虚拟机上可以安装 Docker 和 Docker Compose。
+- 可以创建虚拟机部署目录。
+- 可以修改 GitHub 仓库 Settings、Secrets 和 Variables。
 
-1. 打开仓库的 **Settings**。
-2. 打开 **Actions** > **General**。
-3. 将 **Workflow permissions** 设置为 **Read and write permissions**。
-4. 在仓库或组织的 **Packages** 中确认存在 `dotnet-webapi` 包。
-5. 设置包的可见性，并授予仓库读写权限。
+API 容器内部监听 `8080`，但当前 Compose 没有把端口映射到虚拟机，所以不能直接从宿主机使用 `8080` 访问。
 
-工作流使用内置 `GITHUB_TOKEN` 发布镜像，虚拟机使用单独的读取凭据。
+## 第一部分：在 GitHub 中允许工作流发布镜像
 
-## 2. 创建虚拟机读取 GHCR 的凭据
+### 1. 设置 Actions 权限
 
-创建具有 `read:packages` 权限的 PAT。
+1. 打开 GitHub 仓库。
+2. 点击 **Settings**。
+3. 点击 **Actions**。
+4. 点击 **General**。
+5. 找到 **Workflow permissions**。
+6. 选择 **Read and write permissions**。
+7. 点击 **Save**。
 
-- Fine-grained PAT：授予仓库或包的读取权限。
-- Classic PAT：启用 `read:packages`。
+这样工作流中的 `GITHUB_TOKEN` 就能发布 `dotnet-webapi` 镜像。
 
-不要把 PAT 写入 Dockerfile、Compose、`.env` 或仓库代码。
+### 2. 检查 API 包
 
-## 3. 创建 SSH 密钥
+工作流第一次成功运行后：
+
+1. 打开仓库所属用户或组织的 **Packages**。
+2. 找到 `dotnet-webapi`。
+3. 打开 **Package settings**。
+
+私有包需要虚拟机使用 GitHub 用户名和 PAT 登录读取。
+
+## 第二部分：创建读取 GHCR 的 PAT
+
+### Fine-grained PAT
+
+1. 点击 GitHub 头像。
+2. 打开 **Settings**。
+3. 打开 **Developer settings**。
+4. 打开 **Personal access tokens**。
+5. 打开 **Fine-grained tokens**。
+6. 创建令牌并选择仓库或组织。
+7. 授予 `read:packages`。
+8. 生成后立即复制令牌。
+
+### Classic PAT
+
+1. 打开 **Tokens (classic)**。
+2. 生成新令牌。
+3. 勾选 `read:packages`。
+4. 复制令牌。
+
+令牌不要保存到 Git、Dockerfile、Compose 或聊天截图中。
+
+## 第三部分：创建 SSH 部署密钥
+
+在自己的电脑上执行：
 
 ```bash
-ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-deploy"
-ssh-copy-id -i deploy-vm-key.pub <VM_USER>@<VM_HOST>
+ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-dotnet-deploy"
 ```
 
-如果无法使用 `ssh-copy-id`，将公钥追加到虚拟机的 `~/.ssh/authorized_keys`：
+会生成：
+
+- `deploy-vm-key`：私钥。
+- `deploy-vm-key.pub`：公钥。
+
+把公钥复制到虚拟机：
 
 ```bash
+ssh-copy-id -i deploy-vm-key.pub <虚拟机用户名>@<虚拟机IP或域名>
+```
+
+如果没有 `ssh-copy-id`，登录虚拟机并编辑：
+
+```bash
+mkdir -p ~/.ssh
+nano ~/.ssh/authorized_keys
 chmod 700 ~/.ssh
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-私钥 `deploy-vm-key` 用作仓库 Secret `VM_SSH_KEY`。
+把 `deploy-vm-key.pub` 的全部内容粘贴进去。
 
-## 4. 创建 GitHub 仓库变量
+测试私钥登录：
 
-打开 **Settings** > **Secrets and variables** > **Actions** > **Variables**，添加：
+```bash
+ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
+```
 
-| 变量 | 示例 | 用途 |
+私钥是密钥，不能提交到仓库。
+
+## 第四部分：在 GitHub 创建仓库 Variables
+
+打开：
+
+**Repository Settings** > **Secrets and variables** > **Actions** > **Variables**
+
+逐个添加：
+
+| 变量名 | 示例 | 含义 |
 |---|---|---|
 | `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | 虚拟机上的 API 部署目录 |
 
-可以在 GitHub Environment 中创建环境变量，以进一步限制生效范围。
+Variables 适合保存目录、地址和端口，不适合保存密钥。
 
-## 5. 创建 GitHub 仓库 Secrets
+## 第五部分：在 GitHub 创建 Secrets
 
-| Secret | 值 |
+打开：
+
+**Repository Settings** > **Secrets and variables** > **Actions** > **Secrets**
+
+逐个添加：
+
+| Secret 名称 | 值 |
 |---|---|
-| `VM_HOST` | 虚拟机 IP 或主机名 |
-| `VM_USER` | 用于 SSH 的 Linux 用户 |
+| `VM_SSH_KEY` | 私钥 `deploy-vm-key` 的全部内容 |
+| `VM_HOST` | 虚拟机 IP 或域名 |
+| `VM_USER` | SSH 登录用户名 |
 | `VM_SSH_PORT` | SSH 端口，通常为 `22` |
-| `VM_SSH_KEY` | 第 3 步生成的私钥 |
 | `GHCR_USERNAME` | GitHub 用户名或组织名 |
 | `GHCR_TOKEN` | 具有 `read:packages` 的 PAT |
 
-## 6. 准备虚拟机
+查看私钥：
 
 ```bash
-ssh <VM_USER>@<VM_HOST>
+cat deploy-vm-key
+```
+
+复制包括下面两行在内的全部内容：
+
+```text
+-----BEGIN OPENSSH PRIVATE KEY-----
+-----END OPENSSH PRIVATE KEY-----
+```
+
+## 第六部分：准备虚拟机
+
+使用私钥登录：
+
+```bash
+ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
+```
+
+### 安装 Docker
+
+```bash
 sudo apt-get update
 sudo apt-get install -y docker.io docker-compose-v2
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 ```
 
-重新登录以应用 Docker 用户组：
+退出并重新登录：
+
+```bash
+exit
+ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
+```
+
+验证：
+
+```bash
+docker ps
+docker compose version
+```
+
+### 创建 API 部署目录
 
 ```bash
 sudo mkdir -p /opt/deploy/dotnet-webapi
 sudo chown "$USER:$USER" /opt/deploy/dotnet-webapi
+```
+
+工作流会把以下文件复制到这里：
+
+- `docker-compose.yml`
+- `.env.example`
+- `deploy.sh`
+
+### 创建共享 Docker 网络
+
+```bash
 docker network create template-deployment
 ```
 
-部署脚本会在共享 Docker 网络不存在时自动创建它。
+部署脚本会自动检查并创建网络。反向代理和其他容器也可以加入这个网络。
 
-## 7. 配置防火墙
+## 第七部分：配置防火墙
+
+至少开放 SSH：
 
 ```bash
 sudo ufw allow 22/tcp
@@ -90,44 +204,86 @@ sudo ufw enable
 sudo ufw status
 ```
 
-建议不要直接公开容器端口 `8080`。如需公开访问，使用反向代理监听 `80/443`，再转发到容器。
+不要直接把容器的 `8080` 暴露到公网。更安全的方式是只让反向代理监听 `80/443`。
 
-## 8. 运行工作流
+云平台安全组也要按以下规则配置：
 
-1. 修改 `src/dotnet-webapi/**` 下的文件并推送。
-2. 打开 GitHub 仓库的 **Actions**。
-3. 选择 `Deploy .NET WebAPI to VM with Docker`。
-4. 推送到 `main` 或手动选择 **Run workflow**。
+- `22`：仅允许可信来源，供部署和管理。
+- `80`：反向代理时开放。
+- `443`：使用 HTTPS 时开放。
 
-## 9. 验证部署
+## 第八部分：运行工作流
+
+1. 修改 `src/dotnet-webapi/**` 下的文件并推送到 `main`。
+2. 打开 GitHub 仓库。
+3. 点击 **Actions**。
+4. 找到并点击 **Deploy .NET WebAPI to VM with Docker**。
+5. 点击 **Run workflow** 手动部署。
+
+Pull Request 只构建和测试，不发布镜像，也不部署。
+
+工作流部署时会：
+
+1. 将 API 部署文件复制到虚拟机。
+2. 在虚拟机登录 GHCR。
+3. 写入当前 GitHub 用户和 commit SHA。
+4. 拉取对应版本镜像。
+5. 重建 API 容器。
+
+## 第九部分：验证部署
+
+在 GitHub 中：
+
+1. 打开 **Actions**。
+2. 打开最近一次运行。
+3. 确认构建和部署 Job 都成功。
+
+在虚拟机中：
 
 ```bash
 cd /opt/deploy/dotnet-webapi
 docker compose ps
-docker logs dotnet-webapi
-docker exec dotnet-webapi dotnet --list-runtimes
+docker compose logs --tail=100 api
+docker ps --filter name=dotnet-webapi
 ```
 
-容器内部监听端口 `8080`；`EXPOSE 8080` 只是声明端口，不会把端口发布到宿主机。
+从同一 Docker 网络测试健康端点：
 
-## 10. 配置反向代理和 HTTPS
+```bash
+docker run --rm --network template-deployment curlimages/curl:latest \
+  curl -i http://dotnet-webapi:8080/health
+```
 
-反向代理应：
+当前 Compose 没有把容器端口映射到虚拟机，因此直接访问：
 
-- 监听 `443` 并终止 HTTPS。
-- 将 `/api/` 等 API 路径转发到容器端口 `8080`。
-- 保留 `X-Forwarded-For` 和 `X-Forwarded-Proto` 请求头。
+```text
+http://<虚拟机IP>:8080/health
+```
 
-应用已通过 `Program.cs` 使用转发请求头，反向代理和证书需要在虚拟机上单独配置。
+通常不会成功。
 
-## 11. 回滚
+## 第十部分：配置反向代理和 HTTPS
 
-镜像使用不可变的 Git commit SHA 标签。
+反向代理应当：
+
+- 监听虚拟机 `80` 和 `443`。
+- 将 `/api/` 等公开路径转发到 `dotnet-webapi:8080`。
+- 保留 `X-Forwarded-For` 请求头。
+- 保留 `X-Forwarded-Proto` 请求头。
+- 使用证书终止 HTTPS，并将 HTTP 重定向到 HTTPS。
+
+反向代理容器必须加入 `template-deployment` 网络才能通过容器名访问 API。
+
+本仓库的应用已经读取转发请求头，但没有配置 Nginx、域名、证书和云平台 DNS。
+
+## 第十一部分：回滚
+
+在 GitHub 提交记录或工作流中找到旧版本 commit SHA：
 
 ```bash
 cd /opt/deploy/dotnet-webapi
-export GHCR_OWNER="<github-owner>"
-export TAG="<previous-commit-sha>"
+export GHCR_OWNER="<小写GitHub用户名或组织名>"
+export TAG="<旧commit完整或短SHA>"
 docker compose pull
 docker compose up -d --force-recreate
 ```

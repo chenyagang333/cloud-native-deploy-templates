@@ -1,97 +1,186 @@
-# .NET WebAPI: GitHub and VM configuration guide
+# .NET WebAPI: Beginner GitHub and VM Setup Guide
 
 [English](CONFIGURATION.md) | [中文](CONFIGURATION.zh-CN.md)
 
-This guide covers the configuration required before running `dotnet-webapi-vm-docker.yml`.
+This guide explains how to configure GitHub Actions and a Linux VM so the .NET WebAPI is built by GitHub, stored in GHCR, and run on the VM with Docker Compose.
 
-## 1. Prepare Docker package access
+## Before You Start
 
-GitHub Actions builds and pushes the API image to GitHub Container Registry (GHCR).
+You need:
 
-1. Open the repository's **Settings**.
-2. Open **Actions** > **General**.
-3. Set **Workflow permissions** to **Read and write permissions**.
-4. Open **Packages** under the repository owner's package settings.
-5. Create or confirm the `dotnet-webapi` package.
-6. Set package visibility according to your deployment requirements.
-7. Grant the repository read/write access to the package.
+- A GitHub repository containing this project.
+- A Linux VM with an SSH-enabled account.
+- Docker and Docker Compose installed on the VM.
+- Permission to create a VM deployment directory.
+- GitHub permission to create variables and secrets.
 
-The workflow uses `GITHUB_TOKEN` to publish the package. The VM uses a separate read credential.
+The API container listens internally on port `8080`. It is not published to the VM host in the current Compose file. Access it through the Docker network or through a reverse proxy.
 
-## 2. Create a read credential for the VM
+## Part 1: GitHub package permissions
 
-Create a GitHub Personal Access Token (PAT) with package read access.
+### 1. Allow GitHub Actions to publish packages
 
-- Fine-grained PAT: grant repository/package access with `read:packages`.
-- Classic PAT: enable `read:packages`.
+1. Open the GitHub repository.
+2. Click **Settings**.
+3. Click **Actions** > **General**.
+4. Under **Workflow permissions**, select **Read and write permissions**.
+5. Click **Save**.
 
-Do not place the PAT in Dockerfiles, Compose files, or repository code.
+This permits the workflow's built-in `GITHUB_TOKEN` to push `dotnet-webapi` to GHCR.
 
-## 3. Create an SSH key for GitHub Actions
+### 2. Check package access
+
+After the first workflow run:
+
+1. Open **Packages** for the repository owner.
+2. Open `dotnet-webapi`.
+3. Open **Package settings**.
+4. Set visibility and repository access according to your security requirements.
+
+For private packages, grant the VM account read access. The VM authenticates with `GHCR_USERNAME` and `GHCR_TOKEN`.
+
+## Part 2: Create a PAT for the VM
+
+Create a GitHub Personal Access Token that can read packages.
+
+Fine-grained PAT:
+
+1. Open GitHub profile **Settings**.
+2. Open **Developer settings**.
+3. Open **Personal access tokens**.
+4. Open **Fine-grained tokens**.
+5. Generate a token for the repository or organization.
+6. Grant `read:packages`.
+
+Classic PAT:
+
+1. Open **Tokens (classic)**.
+2. Generate a token.
+3. Select `read:packages`.
+
+Copy the token immediately and do not commit or share it.
+
+## Part 3: Create an SSH key
+
+On the workstation:
 
 ```bash
-ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-deploy"
+ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-dotnet-deploy"
+```
+
+Copy the public key to the VM:
+
+```bash
 ssh-copy-id -i deploy-vm-key.pub <VM_USER>@<VM_HOST>
 ```
 
-If `ssh-copy-id` is unavailable, append the public key to `~/.ssh/authorized_keys`:
+If `ssh-copy-id` is unavailable:
 
 ```bash
+mkdir -p ~/.ssh
+nano ~/.ssh/authorized_keys
 chmod 700 ~/.ssh
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-Keep `deploy-vm-key` private. It becomes `VM_SSH_KEY`.
+Paste the contents of `deploy-vm-key.pub` into `authorized_keys`.
 
-## 4. Create GitHub repository variables
+Test login:
 
-Open **Settings** > **Secrets and variables** > **Actions** > **Variables** and add:
+```bash
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
 
-| Variable | Example | Purpose |
+Keep `deploy-vm-key` private. GitHub Actions needs it to connect as `VM_SSH_KEY`.
+
+## Part 4: Add GitHub repository variables
+
+Open **Repository Settings** > **Secrets and variables** > **Actions** > **Variables**.
+
+Add:
+
+| Variable | Example | Meaning |
 |---|---|---|
-| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | API deployment directory on the VM |
+| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | Directory on the VM containing API deployment files |
 
-Create an environment in GitHub if environment-scoped variables are preferred.
+Create each variable with **New repository variable**.
 
-## 5. Create GitHub repository secrets
+Do not place private keys or PATs in variables.
 
-Open **Secrets and variables** > **Actions** > **Secrets** and add:
+## Part 5: Add GitHub repository secrets
+
+Open **Repository Settings** > **Secrets and variables** > **Actions** > **Secrets**.
+
+Add:
 
 | Secret | Value |
 |---|---|
+| `VM_SSH_KEY` | Complete private `deploy-vm-key` contents |
 | `VM_HOST` | VM IP address or hostname |
-| `VM_USER` | Linux user used by SSH |
+| `VM_USER` | SSH username |
 | `VM_SSH_PORT` | SSH port, normally `22` |
-| `VM_SSH_KEY` | Private key generated in step 3 |
-| `GHCR_USERNAME` | GitHub username or organization owner |
+| `GHCR_USERNAME` | GitHub username or lowercase organization name |
 | `GHCR_TOKEN` | PAT with `read:packages` |
 
-## 6. Prepare the VM
+To view the private key:
 
 ```bash
-ssh <VM_USER>@<VM_HOST>
+cat deploy-vm-key
+```
+
+Copy from the first private-key line through the final private-key line.
+
+## Part 6: Prepare the Linux VM
+
+Connect:
+
+```bash
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
+
+### Install Docker
+
+```bash
 sudo apt-get update
 sudo apt-get install -y docker.io docker-compose-v2
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 ```
 
-Reconnect to apply the Docker group change, then create the deployment directory:
+Disconnect and reconnect:
+
+```bash
+exit
+ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
+```
+
+Verify:
+
+```bash
+docker ps
+docker compose version
+```
+
+### Create the deployment directory
 
 ```bash
 sudo mkdir -p /opt/deploy/dotnet-webapi
 sudo chown "$USER:$USER" /opt/deploy/dotnet-webapi
 ```
 
-Create the shared Docker network:
+The workflow copies `docker-compose.yml`, `.env.example`, and `deploy.sh` here automatically.
+
+### Create the shared Docker network
 
 ```bash
 docker network create template-deployment
 ```
 
-The deployment script creates this network automatically if it is missing.
+The API deployment script automatically creates this network if it is missing.
 
-## 7. Configure firewall access
+The network is used so a reverse proxy or another container can reach the API.
+
+## Part 7: Configure firewall and SSH
 
 Allow SSH:
 
@@ -101,44 +190,77 @@ sudo ufw enable
 sudo ufw status
 ```
 
-Restrict SSH to trusted source addresses when possible. If a reverse proxy will expose the API, open only the proxy ports publicly instead of directly exposing container port `8080`.
+Do not publish API port `8080` directly if it should not be publicly accessible.
 
-## 8. Run the workflow
+Open `80` and `443` only for a reverse proxy that will protect and route HTTP/HTTPS traffic.
 
-1. Push a change under `src/dotnet-webapi/**`.
-2. Open **Actions** in GitHub.
-3. Select `Deploy .NET WebAPI to VM with Docker`.
-4. Use **Run workflow** for a manual deployment from `main`.
+Also configure cloud security group rules.
 
-## 9. Verify deployment
+## Part 8: Run the workflow
+
+1. Push a change under `src/dotnet-webapi/**` to `main`.
+2. Open **Actions**.
+3. Select **Deploy .NET WebAPI to VM with Docker**.
+4. Choose **Run workflow** for a manual deployment.
+
+Pull requests build and test the API but do not publish or deploy it.
+
+The deploy job:
+
+1. Copies the API deployment unit to `DOTNET_WEBAPI_DEPLOY_DIR`.
+2. Logs in to GHCR on the VM.
+3. Creates `.env` with the GitHub owner and commit SHA.
+4. Pulls `ghcr.io/<owner>/dotnet-webapi:<commit-sha>`.
+5. Recreates the `dotnet-webapi` container.
+
+## Part 9: Verify the deployment
+
+On GitHub:
+
+1. Open **Actions**.
+2. Open the latest workflow run.
+3. Confirm build and deploy complete successfully.
+
+On the VM:
 
 ```bash
 cd /opt/deploy/dotnet-webapi
 docker compose ps
-docker logs dotnet-webapi
-docker exec dotnet-webapi dotnet --list-runtimes
+docker compose logs --tail=100 api
+docker ps --filter name=dotnet-webapi
 ```
 
-The health check is also reachable from a reverse proxy or internal Docker network. The container listens on port `8080`; `EXPOSE 8080` documents that port but does not publish it to the host.
+Check the API through a reverse proxy or from another container on `template-deployment`:
 
-## 10. Optional reverse proxy and HTTPS
+```bash
+docker run --rm --network template-deployment curlimages/curl:latest \
+  curl -i http://dotnet-webapi:8080/health
+```
 
-Configure a reverse proxy for public HTTPS traffic:
+This container currently has no host port mapping, so `http://<VM_HOST>:8080/health` will not work unless Compose is changed to publish port `8080`.
 
-- Listen on port `443` for HTTPS.
-- Forward API paths to the container port `8080`.
-- Preserve `X-Forwarded-For` and `X-Forwarded-Proto`.
+## Part 10: Configure a reverse proxy
 
-The API accepts forwarded headers in `Program.cs`. The repository does not configure the reverse proxy or certificates.
+A public API usually needs HTTPS. A reverse proxy should:
 
-## 11. Rollback
+- Listen on VM port `80` or `443`.
+- Route `/api/` or a chosen path to `dotnet-webapi:8080`.
+- Preserve `X-Forwarded-For`.
+- Preserve `X-Forwarded-Proto`.
+- Terminate TLS and redirect HTTP to HTTPS.
 
-Images use immutable Git commit SHA tags.
+Because the API container is on `template-deployment`, connect the reverse-proxy container to the same network.
+
+The application already reads forwarded headers in `Program.cs`, but this repository does not configure Nginx, certificates, DNS, or hosting providers.
+
+## Part 11: Roll back
+
+Find a previous commit SHA from GitHub.
 
 ```bash
 cd /opt/deploy/dotnet-webapi
-export GHCR_OWNER="<github-owner>"
-export TAG="<previous-commit-sha>"
+export GHCR_OWNER="<github-owner-in-lowercase>"
+export TAG="<previous-full-or-short-commit-sha>"
 docker compose pull
 docker compose up -d --force-recreate
 ```
