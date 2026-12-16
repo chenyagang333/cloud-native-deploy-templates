@@ -12,7 +12,7 @@
 - 可以创建虚拟机部署目录。
 - 可以修改 GitHub 仓库 Settings、Secrets 和 Variables。
 
-API 容器内部监听 `8080`，但当前 Compose 没有把端口映射到虚拟机，所以不能直接从宿主机使用 `8080` 访问。
+API 容器内部监听 `8080`，并通过 `API_HTTP_PORT` 映射到虚拟机，默认映射为 `8080:8080`。
 
 ## 第一部分：在 GitHub 中允许工作流发布镜像
 
@@ -109,6 +109,7 @@ ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
 | 变量名 | 示例 | 含义 |
 |---|---|---|
 | `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | 虚拟机上的 API 部署目录 |
+| `API_HTTP_PORT` | `8080` | 映射到容器 `8080` 的虚拟机端口 |
 
 Variables 适合保存目录、地址和端口，不适合保存密钥。
 
@@ -204,7 +205,13 @@ sudo ufw enable
 sudo ufw status
 ```
 
-不要直接把容器的 `8080` 暴露到公网。更安全的方式是只让反向代理监听 `80/443`。
+开放 API 的宿主机端口：
+
+```bash
+sudo ufw allow 8080/tcp
+```
+
+如果 `API_HTTP_PORT` 使用了其他端口，请将 `8080` 改成对应端口。
 
 云平台安全组也要按以下规则配置：
 
@@ -245,6 +252,7 @@ cd /opt/deploy/dotnet-webapi
 docker compose ps
 docker compose logs --tail=100 api
 docker ps --filter name=dotnet-webapi
+curl -i http://127.0.0.1:8080/health
 ```
 
 从同一 Docker 网络测试健康端点：
@@ -254,13 +262,13 @@ docker run --rm --network template-deployment curlimages/curl:latest \
   curl -i http://dotnet-webapi:8080/health
 ```
 
-当前 Compose 没有把容器端口映射到虚拟机，因此直接访问：
+在其他电脑中使用：
 
 ```text
-http://<虚拟机IP>:8080/health
+http://<虚拟机IP>:<API_HTTP_PORT>/health
 ```
 
-通常不会成功。
+如果端口保持默认 `8080`，访问 `http://<虚拟机IP>:8080/health`。
 
 ## 第十部分：配置反向代理和 HTTPS
 

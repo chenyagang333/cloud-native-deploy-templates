@@ -80,17 +80,18 @@ jobs:
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TAG: ${{ github.sha }}
+          API_HTTP_PORT: ${{ vars.API_HTTP_PORT || '8080' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_WEBAPI_DEPLOY_DIR
+          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,API_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
           script: |
             set -euo pipefail
             GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG
+            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG API_HTTP_PORT
             ./deploy.sh

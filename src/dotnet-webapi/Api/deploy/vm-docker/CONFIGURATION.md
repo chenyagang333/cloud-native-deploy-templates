@@ -14,7 +14,7 @@ You need:
 - Permission to create a VM deployment directory.
 - GitHub permission to create variables and secrets.
 
-The API container listens internally on port `8080`. It is not published to the VM host in the current Compose file. Access it through the Docker network or through a reverse proxy.
+The API container listens internally on port `8080` and is published to the VM with `API_HTTP_PORT`, defaulting to `8080`.
 
 ## Part 1: GitHub package permissions
 
@@ -102,6 +102,7 @@ Add:
 | Variable | Example | Meaning |
 |---|---|---|
 | `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | Directory on the VM containing API deployment files |
+| `API_HTTP_PORT` | `8080` | VM host port mapped to container port `8080` |
 
 Create each variable with **New repository variable**.
 
@@ -190,9 +191,15 @@ sudo ufw enable
 sudo ufw status
 ```
 
-Do not publish API port `8080` directly if it should not be publicly accessible.
+Allow the configured API host port:
 
-Open `80` and `443` only for a reverse proxy that will protect and route HTTP/HTTPS traffic.
+```bash
+sudo ufw allow 8080/tcp
+```
+
+If `API_HTTP_PORT` uses a different value, replace `8080` with that value.
+
+Open `80` and `443` only for a reverse proxy that protects and routes HTTP/HTTPS traffic.
 
 Also configure cloud security group rules.
 
@@ -228,6 +235,7 @@ cd /opt/deploy/dotnet-webapi
 docker compose ps
 docker compose logs --tail=100 api
 docker ps --filter name=dotnet-webapi
+curl -i http://127.0.0.1:8080/health
 ```
 
 Check the API through a reverse proxy or from another container on `template-deployment`:
@@ -237,7 +245,7 @@ docker run --rm --network template-deployment curlimages/curl:latest \
   curl -i http://dotnet-webapi:8080/health
 ```
 
-This container currently has no host port mapping, so `http://<VM_HOST>:8080/health` will not work unless Compose is changed to publish port `8080`.
+From another workstation, use `http://<VM_HOST>:<API_HTTP_PORT>/health`. For the default value, use `http://<VM_HOST>:8080/health`.
 
 ## Part 10: Configure a reverse proxy
 
