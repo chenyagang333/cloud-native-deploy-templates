@@ -2,7 +2,7 @@
 FROM node:26.15.0-alpine3.24 AS build
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
+RUN npm install --global pnpm@12.29.0
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
