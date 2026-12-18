@@ -63,6 +63,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare API deployment directory
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: DOTNET_WEBAPI_DEPLOY_DIR
+          script: |
+            set -euo pipefail
+            sudo install -d -m 0755 -o "$USER" -g "$USER" "${DOTNET_WEBAPI_DEPLOY_DIR}"
       - name: Sync API deployment unit
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -70,7 +83,7 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          source: src/dotnet-webapi/Api/deploy/vm-docker/docker-compose.yml,src/dotnet-webapi/Api/deploy/vm-docker/.env.example,src/dotnet-webapi/Api/deploy/vm-docker/deploy.sh
+          source: src/dotnet-webapi/Api/deploy/vm-docker/docker-compose.yml,src/dotnet-webapi/Api/deploy/vm-docker/nginx.conf,src/dotnet-webapi/Api/deploy/vm-docker/.env.example,src/dotnet-webapi/Api/deploy/vm-docker/deploy.sh
           target: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
           strip_components: 5
       - name: Deploy API
@@ -80,18 +93,18 @@ jobs:
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TAG: ${{ github.sha }}
-          API_HTTP_PORT: ${{ vars.API_HTTP_PORT || '8080' }}
+          HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,API_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
+          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
           script: |
             set -euo pipefail
             GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG API_HTTP_PORT
+            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG HTTP_PORT
             ./deploy.sh

@@ -51,19 +51,9 @@
 
 虚拟机下载镜像时，需要一个可以读取 GHCR 包的个人令牌。
 
-### 方法一：Fine-grained PAT
+### 推荐：Classic PAT
 
-1. 点击 GitHub 右上角头像。
-2. 进入 **Settings**。
-3. 点击 **Developer settings**。
-4. 点击 **Personal access tokens**。
-5. 点击 **Fine-grained tokens**。
-6. 点击 **Generate new token**。
-7. 选择仓库或组织范围。
-8. 给令牌 `read:packages` 权限。
-9. 生成后立即复制令牌。
-
-### 方法二：Classic PAT
+本教程只需要创建一个 Classic PAT，不要同时生成 Fine-grained PAT 和 Classic PAT。
 
 1. 点击 **Settings**。
 2. 点击 **Developer settings**。
@@ -90,25 +80,88 @@ ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-react-deploy"
 - `deploy-vm-key`：私钥，只能自己保存。
 - `deploy-vm-key.pub`：公钥，放到虚拟机。
 
-### 把公钥放到虚拟机
+### 把公钥放到虚拟机：选择其中一种方案
+
+Win10/Win11 通常已经内置 OpenSSH 客户端。先在 PowerShell 中检查：
+
+```powershell
+ssh -V
+```
+
+如果能看到 OpenSSH 版本，就可以直接从这台电脑连接虚拟机。先测试普通密码登录：
+
+```powershell
+ssh <虚拟机用户名>@<虚拟机IP或域名>
+```
+
+如果能输入虚拟机密码并登录成功，再执行公钥复制。
+
+#### Option 1：使用自动复制（推荐）
+
+适合：
+
+- Linux 或 macOS：系统中有 `ssh-copy-id`。
+- Windows 10/11：使用 PowerShell，并且本机 OpenSSH 正常工作。
+
+Linux 或 macOS：
 
 ```bash
 ssh-copy-id -i deploy-vm-key.pub <虚拟机用户名>@<虚拟机IP或域名>
 ```
 
-如果没有 `ssh-copy-id`，手动登录虚拟机：
+Windows 10/11 PowerShell：
 
-```bash
-mkdir -p ~/.ssh
-nano ~/.ssh/authorized_keys
+```powershell
+Get-Content .\deploy-vm-key.pub | ssh <虚拟机用户名>@<虚拟机IP或域名> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
 ```
 
-把 `deploy-vm-key.pub` 的全部内容粘贴到文件中，然后执行：
+第一次连接会提示输入虚拟机密码。不要把虚拟机密码写进上面的命令。
 
-```bash
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
-```
+#### Option 2：手动复制（备用方案）
+
+适合 `ssh-copy-id` 不可用、无法自动执行公钥追加，或者希望手动检查授权文件的情况。
+
+1. 在本机读取公钥内容：
+
+   Windows PowerShell：
+
+   ```powershell
+   Get-Content .\deploy-vm-key.pub
+   ```
+
+   Linux 或 macOS：
+
+   ```bash
+   cat deploy-vm-key.pub
+   ```
+
+2. 使用密码登录虚拟机：
+
+   ```bash
+   ssh <虚拟机用户名>@<虚拟机IP或域名>
+   ```
+
+3. 在虚拟机中创建目录并打开授权文件：
+
+   ```bash
+   mkdir -p ~/.ssh
+   nano ~/.ssh/authorized_keys
+   ```
+
+4. 在文件末尾粘贴第 1 步看到的公钥整行。
+
+5. 保存并退出 `nano`：
+
+   - 按 `Ctrl+O` 保存。
+   - 按 `Enter` 确认文件名。
+   - 按 `Ctrl+X` 退出。
+
+6. 在虚拟机中设置权限：
+
+   ```bash
+   chmod 700 ~/.ssh
+   chmod 600 ~/.ssh/authorized_keys
+   ```
 
 测试私钥登录：
 
@@ -126,8 +179,7 @@ ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
 
 | 变量名 | 示例 | 含义 |
 |---|---|---|
-| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | 虚拟机上的 React 部署目录 |
-| `HTTP_PORT` | `80` | 网站对外使用的虚拟机端口 |
+| `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | 虚拟机上的 React 部署目录 |
 
 Variables 的值不是密钥，只适合保存部署目录、端口和地址。
 
@@ -173,39 +225,15 @@ ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
 
 ### 安装 Docker
 
-```bash
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2
-sudo systemctl enable --now docker
-sudo usermod -aG docker "$USER"
-```
+请按照 <a href="https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubuntu" target="_blank" rel="noopener noreferrer">Install Docker Engine on Ubuntu 官方教程</a> 安装 Docker Engine 和 Docker Compose；安装完成后重新登录虚拟机，以应用 Docker 用户组。
 
-退出并重新登录：
-
-```bash
-exit
-ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
-```
-
-验证：
-
-```bash
-docker ps
-docker compose version
-```
-
-如果提示没有 Docker 权限，执行 `groups` 查看是否包含 `docker`，并再次重新登录。
+因为部署工作流会通过 SSH 无交互执行 `sudo install -d` 创建部署目录，请确认 `VM_USER` 可以执行该目录创建命令。生产环境建议使用 sudoers 精确授权，而不是给部署用户长期的完全 sudo 权限。
 
 ### 创建 React 部署目录
 
-```bash
-sudo mkdir -p /opt/deploy/react-spa
-sudo chown "$USER:$USER" /opt/deploy/react-spa
-```
+不需要手动创建目录。GitHub Actions 工作流会在同步 React 部署文件前自动创建 `REACT_SPA_DEPLOY_DIR`。
 
-如果仓库配置中修改了 `REACT_SPA_DEPLOY_DIR`，请把上面的目录改成相同路径。
-
-工作流会自动把 React 的 `docker-compose.yml`、`.env.example` 和 `deploy.sh` 复制到这里。
+React 是独立部署模板，只由 Docker Compose 运行 React 应用；后续需要反向代理时应在独立的前后端组合模板中添加。
 
 ## 第七部分：开放虚拟机防火墙端口
 
@@ -263,19 +291,13 @@ Pull Request 只执行测试和构建，不发布镜像，也不部署到虚拟�
 在虚拟机中：
 
 ```bash
-cd /opt/deploy/react-spa
+cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 web
 curl -I http://127.0.0.1:80/
 ```
 
 在浏览器或其他电脑中：
-
-```text
-http://<虚拟机IP或域名>:<HTTP_PORT>/
-```
-
-例如 `HTTP_PORT=80` 时：
 
 ```text
 http://203.0.113.10/
@@ -286,10 +308,9 @@ http://203.0.113.10/
 从 GitHub 工作流或提交记录中找到旧的 commit SHA：
 
 ```bash
-cd /opt/deploy/react-spa
+cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 export GHCR_OWNER="<小写GitHub用户名或组织名>"
 export TAG="<旧commit的完整或短SHA>"
-export HTTP_PORT="80"
 docker compose pull
 docker compose up -d --force-recreate
 ```

@@ -72,6 +72,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare React deployment directory
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: REACT_SPA_DEPLOY_DIR
+          script: |
+            set -euo pipefail
+            sudo install -d -m 0755 -o "$USER" -g "$USER" "${REACT_SPA_DEPLOY_DIR}"
       - name: Sync React SPA deployment unit
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -102,5 +115,4 @@ jobs:
             GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${REACT_SPA_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG HTTP_PORT
             ./deploy.sh

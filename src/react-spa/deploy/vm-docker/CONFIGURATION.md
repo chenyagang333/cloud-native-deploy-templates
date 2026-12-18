@@ -22,7 +22,7 @@ The deployment uses ports:
 | `80` | React SPA HTTP traffic |
 | `443` | HTTPS, optional |
 
-The React container listens internally on port `80`. The VM can publish it to another host port through `HTTP_PORT`.
+The React container listens internally on port `80` and is published through `HTTP_PORT`, defaulting to `80`.
 
 ## Part 1: GitHub package permissions
 
@@ -54,20 +54,9 @@ The VM still uses `GHCR_USERNAME` and `GHCR_TOKEN` to log in. The GitHub Actions
 
 Create a Personal Access Token that can read packages.
 
-### Fine-grained PAT
+### Recommended: Classic PAT
 
-1. Open GitHub.
-2. Click the profile picture.
-3. Open **Settings**.
-4. Open **Developer settings**.
-5. Open **Personal access tokens**.
-6. Open **Fine-grained tokens**.
-7. Generate a token.
-8. Select this repository or the required organization/package scope.
-9. Grant `read:packages`.
-10. Copy the token immediately.
-
-### Classic PAT
+Create only one Classic PAT for this tutorial. Do not create both a Fine-grained PAT and a Classic PAT.
 
 1. Open **Settings** > **Developer settings** > **Personal access tokens** > **Tokens (classic)**.
 2. Generate a new token.
@@ -91,27 +80,86 @@ This creates:
 - `deploy-vm-key`: private key.
 - `deploy-vm-key.pub`: public key.
 
-### Add the public key to the VM
+### Add the public key to the VM: choose one option
 
-On the workstation:
+Windows 10/11 normally includes the built-in OpenSSH client. Check it in PowerShell:
+
+```powershell
+ssh -V
+```
+
+If it prints an OpenSSH version, you can connect from this Windows computer. First test normal password login:
+
+```powershell
+ssh <VM_USER>@<VM_HOST>
+```
+
+If this connection asks for a password and succeeds, public-key setup can continue.
+
+#### Option 1: Automatic copy (recommended)
+
+Use this for Linux/macOS with `ssh-copy-id`, or Windows 10/11 with PowerShell and OpenSSH.
+
+On Linux or macOS:
 
 ```bash
 ssh-copy-id -i deploy-vm-key.pub <VM_USER>@<VM_HOST>
 ```
 
-Replace:
+On Windows 10/11 PowerShell:
 
-- `<VM_USER>` with the Linux SSH username.
-- `<VM_HOST>` with the VM IP address or hostname.
-
-If `ssh-copy-id` is unavailable, manually add the public key to `~/.ssh/authorized_keys` on the VM:
-
-```bash
-mkdir -p ~/.ssh
-nano ~/.ssh/authorized_keys
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
+```powershell
+Get-Content .\deploy-vm-key.pub | ssh <VM_USER>@<VM_HOST> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
 ```
+
+The SSH connection prompts for the VM password. Do not put the password in the command.
+
+Replace `<VM_USER>` with the Linux SSH username and `<VM_HOST>` with the VM IP address or hostname.
+
+#### Option 2: Manual copy (fallback)
+
+Use this if automatic copying is unavailable or you want to inspect the file manually.
+
+1. Read the public key on your workstation:
+
+   Windows PowerShell:
+
+   ```powershell
+   Get-Content .\deploy-vm-key.pub
+   ```
+
+   Linux or macOS:
+
+   ```bash
+   cat deploy-vm-key.pub
+   ```
+
+2. Log in to the VM with its password:
+
+   ```bash
+   ssh <VM_USER>@<VM_HOST>
+   ```
+
+3. Create the directory and open the authorization file:
+
+   ```bash
+   mkdir -p ~/.ssh
+   nano ~/.ssh/authorized_keys
+   ```
+
+4. Paste the complete public-key line from step 1 at the end of the file.
+
+5. Save and exit `nano`:
+
+   - Press `Ctrl+O`, then `Enter`.
+   - Press `Ctrl+X` to exit.
+
+6. Set permissions:
+
+   ```bash
+   chmod 700 ~/.ssh
+   chmod 600 ~/.ssh/authorized_keys
+   ```
 
 Test login:
 
@@ -129,8 +177,7 @@ Add:
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `REACT_SPA_DEPLOY_DIR` | `/opt/deploy/react-spa` | Directory on the VM containing the deployment files |
-| `HTTP_PORT` | `80` | Public VM port that maps to container port `80` |
+| `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | Directory on the VM containing the deployment files |
 
 For each variable:
 
@@ -176,37 +223,15 @@ ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
 
 ### Install Docker
 
-```bash
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2
-sudo systemctl enable --now docker
-sudo usermod -aG docker "$USER"
-```
+Follow <a href="https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubuntu" target="_blank" rel="noopener noreferrer">Install Docker Engine on Ubuntu</a> to install Docker Engine and Docker Compose, then reconnect to the VM so Docker group membership takes effect.
 
-Disconnect and reconnect:
-
-```bash
-exit
-ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
-```
-
-Test Docker:
-
-```bash
-docker ps
-docker compose version
-```
-
-If `docker ps` fails with a permission error, confirm the Docker group change with `groups` and reconnect again.
+The deployment workflow uses passwordless `sudo install -d` to create the deployment directory. Configure least-privilege sudoers access for `VM_USER` instead of granting unrestricted sudo access.
 
 ### Create the deployment directory
 
-```bash
-sudo mkdir -p /opt/deploy/react-spa
-sudo chown "$USER:$USER" /opt/deploy/react-spa
-```
+The deployment directory does not need manual creation. The GitHub Actions workflow creates `REACT_SPA_DEPLOY_DIR` before copying the React deployment files.
 
-The workflow copies `docker-compose.yml`, `.env.example`, and `deploy.sh` into this directory automatically.
+React is deployed independently. Docker Compose runs only this React application; a reverse proxy can be added later in a separate template.
 
 ## Part 7: Open VM firewall ports
 
@@ -259,29 +284,22 @@ On GitHub:
 On the VM:
 
 ```bash
-cd /opt/deploy/react-spa
+cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 web
 curl -I http://127.0.0.1:80/
 ```
 
-From a browser or workstation:
-
-```text
-http://<VM_HOST>:<HTTP_PORT>/
-```
-
-If `HTTP_PORT` is `80`, use `http://<VM_HOST>/`.
+From a browser or workstation, use `http://<VM_HOST>/`.
 
 ## Part 10: Roll back
 
 Find a previous commit SHA from GitHub or the workflow run.
 
 ```bash
-cd /opt/deploy/react-spa
+cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 export GHCR_OWNER="<github-owner-in-lowercase>"
 export TAG="<previous-full-or-short-commit-sha>"
-export HTTP_PORT="80"
 docker compose pull
 docker compose up -d --force-recreate
 ```

@@ -2,13 +2,23 @@ services:
   api:
     image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
     container_name: dotnet-webapi
-    ports:
-      - "${API_HTTP_PORT:-8080}:8080"
     restart: unless-stopped
     networks:
-      - deployment
+      - api
+
+  proxy:
+    image: nginx:1.30.9-alpine
+    container_name: dotnet-webapi-proxy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - api
 
 networks:
-  deployment:
-    external: true
-    name: template-deployment
+  api:
+    name: dotnet-webapi-network

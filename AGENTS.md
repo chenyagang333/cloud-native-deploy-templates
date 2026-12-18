@@ -25,6 +25,7 @@
   - `.NET WebAPI`: `dotnet-webapi`
   - React single-page application: `react-spa`
 - Name GitHub Actions workflows as `<application>-<deployment-target>.yml`, for example `dotnet-webapi-vm-docker.yml`.
+- Mirror repository deployment paths below `/opt/<repository-name>/` on VMs, for example `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker/` and `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker/`.
 - React deployment directories use `src/<application>/deploy/<target>/`; .NET deployment directories use `src/<application>/<Project>/deploy/<target>/`.
 - Prefer clear role-oriented names such as `catalog-service` or `billing-service` for business services. Avoid framework-only names when they obscure the service's responsibility.
 - Workflow names describe the action unit as `<application>-<deployment-target>.yml`; deployment directories describe assets relative to the concrete project. This name/order difference is intentional.

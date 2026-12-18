@@ -14,7 +14,7 @@ You need:
 - Permission to create a VM deployment directory.
 - GitHub permission to create variables and secrets.
 
-The API container listens internally on port `8080` and is published to the VM with `API_HTTP_PORT`, defaulting to `8080`.
+This is a standalone WebAPI template. The API listens internally on port `8080` and is not published directly to the VM. The Nginx container in the same Compose application publishes `HTTP_PORT`, defaulting to `80:80`.
 
 ## Part 1: GitHub package permissions
 
@@ -43,16 +43,9 @@ For private packages, grant the VM account read access. The VM authenticates wit
 
 Create a GitHub Personal Access Token that can read packages.
 
-Fine-grained PAT:
+Recommended: Classic PAT.
 
-1. Open GitHub profile **Settings**.
-2. Open **Developer settings**.
-3. Open **Personal access tokens**.
-4. Open **Fine-grained tokens**.
-5. Generate a token for the repository or organization.
-6. Grant `read:packages`.
-
-Classic PAT:
+Create only one Classic PAT for this tutorial. Do not create both a Fine-grained PAT and a Classic PAT.
 
 1. Open **Tokens (classic)**.
 2. Generate a token.
@@ -68,22 +61,78 @@ On the workstation:
 ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-dotnet-deploy"
 ```
 
-Copy the public key to the VM:
+Windows 10/11 normally includes the built-in OpenSSH client. Check it in PowerShell:
+
+```powershell
+ssh -V
+```
+
+If it prints an OpenSSH version, you can connect from this Windows computer. First test normal password login:
+
+```powershell
+ssh <VM_USER>@<VM_HOST>
+```
+
+If this connection asks for a password and succeeds, public-key setup can continue.
+
+#### Option 1: Automatic copy (recommended)
+
+On Linux or macOS:
 
 ```bash
 ssh-copy-id -i deploy-vm-key.pub <VM_USER>@<VM_HOST>
 ```
 
-If `ssh-copy-id` is unavailable:
+On Windows 10/11 PowerShell:
 
-```bash
-mkdir -p ~/.ssh
-nano ~/.ssh/authorized_keys
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
+```powershell
+Get-Content .\deploy-vm-key.pub | ssh <VM_USER>@<VM_HOST> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
 ```
 
-Paste the contents of `deploy-vm-key.pub` into `authorized_keys`.
+The first SSH connection prompts for the VM password. Do not put the password in the command.
+
+#### Option 2: Manual copy (fallback)
+
+1. Read the public key on the workstation:
+
+   Windows PowerShell:
+
+   ```powershell
+   Get-Content .\deploy-vm-key.pub
+   ```
+
+   Linux or macOS:
+
+   ```bash
+   cat deploy-vm-key.pub
+   ```
+
+2. Log in to the VM with its password:
+
+   ```bash
+   ssh <VM_USER>@<VM_HOST>
+   ```
+
+3. Create the directory and open the authorization file:
+
+   ```bash
+   mkdir -p ~/.ssh
+   nano ~/.ssh/authorized_keys
+   ```
+
+4. Paste the complete public-key line from step 1 at the end of the file.
+
+5. Save and exit `nano`:
+
+   - Press `Ctrl+O`, then `Enter`.
+   - Press `Ctrl+X`.
+
+6. Set permissions:
+
+   ```bash
+   chmod 700 ~/.ssh
+   chmod 600 ~/.ssh/authorized_keys
+   ```
 
 Test login:
 
@@ -101,8 +150,8 @@ Add:
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/deploy/dotnet-webapi` | Directory on the VM containing API deployment files |
-| `API_HTTP_PORT` | `8080` | VM host port mapped to container port `8080` |
+| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker` | Directory on the VM containing API deployment files |
+| `HTTP_PORT` | `80` | VM host port published by Nginx |
 
 Create each variable with **New repository variable**.
 
@@ -141,45 +190,20 @@ ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
 
 ### Install Docker
 
-```bash
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2
-sudo systemctl enable --now docker
-sudo usermod -aG docker "$USER"
-```
+Follow <a href="https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubuntu" target="_blank" rel="noopener noreferrer">Install Docker Engine on Ubuntu</a> to install Docker Engine and Docker Compose, then reconnect to the VM so Docker group membership takes effect.
 
-Disconnect and reconnect:
-
-```bash
-exit
-ssh -i deploy-vm-key <VM_USER>@<VM_HOST>
-```
-
-Verify:
-
-```bash
-docker ps
-docker compose version
-```
+The deployment workflow uses passwordless `sudo install -d` to create the deployment directory. Configure least-privilege sudoers access for `VM_USER` instead of granting unrestricted sudo access.
 
 ### Create the deployment directory
 
-```bash
-sudo mkdir -p /opt/deploy/dotnet-webapi
-sudo chown "$USER:$USER" /opt/deploy/dotnet-webapi
-```
+The deployment directory does not need manual creation. The GitHub Actions workflow creates the directory before copying files.
 
-The workflow copies `docker-compose.yml`, `.env.example`, and `deploy.sh` here automatically.
+The workflow copies:
 
-### Create the shared Docker network
-
-```bash
-docker network create template-deployment
-```
-
-The API deployment script automatically creates this network if it is missing.
-
-The network is used so a reverse proxy or another container can reach the API.
+- `docker-compose.yml`
+- `nginx.conf`
+- `.env.example`
+- `deploy.sh`
 
 ## Part 7: Configure firewall and SSH
 
@@ -191,15 +215,11 @@ sudo ufw enable
 sudo ufw status
 ```
 
-Allow the configured API host port:
+Allow the Nginx HTTP port:
 
 ```bash
-sudo ufw allow 8080/tcp
+sudo ufw allow 80/tcp
 ```
-
-If `API_HTTP_PORT` uses a different value, replace `8080` with that value.
-
-Open `80` and `443` only for a reverse proxy that protects and routes HTTP/HTTPS traffic.
 
 Also configure cloud security group rules.
 
@@ -231,42 +251,34 @@ On GitHub:
 On the VM:
 
 ```bash
-cd /opt/deploy/dotnet-webapi
+cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 api
 docker ps --filter name=dotnet-webapi
-curl -i http://127.0.0.1:8080/health
+docker ps --filter name=dotnet-webapi-proxy
+curl -i http://127.0.0.1/health
 ```
 
-Check the API through a reverse proxy or from another container on `template-deployment`:
-
-```bash
-docker run --rm --network template-deployment curlimages/curl:latest \
-  curl -i http://dotnet-webapi:8080/health
-```
-
-From another workstation, use `http://<VM_HOST>:<API_HTTP_PORT>/health`. For the default value, use `http://<VM_HOST>:8080/health`.
+From another workstation, use `http://<VM_HOST>/health`.
 
 ## Part 10: Configure a reverse proxy
 
-A public API usually needs HTTPS. A reverse proxy should:
+This standalone template includes Nginx but no React or cross-application network:
 
-- Listen on VM port `80` or `443`.
-- Route `/api/` or a chosen path to `dotnet-webapi:8080`.
-- Preserve `X-Forwarded-For`.
-- Preserve `X-Forwarded-Proto`.
-- Terminate TLS and redirect HTTP to HTTPS.
+- Nginx publishes VM port `80`.
+- Nginx forwards requests to internal `dotnet-webapi:8080`.
+- The API container does not publish a host port.
+- Nginx and API share a Compose-managed application network.
+- `X-Forwarded-For` and `X-Forwarded-Proto` are forwarded.
 
-Because the API container is on `template-deployment`, connect the reverse-proxy container to the same network.
-
-The application already reads forwarded headers in `Program.cs`, but this repository does not configure Nginx, certificates, DNS, or hosting providers.
+HTTPS is optional. Add domain and certificate configuration to `nginx.conf` and open port `443`. Front-end integration belongs in a separate future combined template.
 
 ## Part 11: Roll back
 
 Find a previous commit SHA from GitHub.
 
 ```bash
-cd /opt/deploy/dotnet-webapi
+cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 export GHCR_OWNER="<github-owner-in-lowercase>"
 export TAG="<previous-full-or-short-commit-sha>"
 docker compose pull

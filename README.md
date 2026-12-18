@@ -91,11 +91,11 @@ docker build -f src/react-spa/deploy/vm-docker/Dockerfile -t react-spa:local src
 After deployment:
 
 ```bash
-cd /opt/deploy/dotnet-webapi
+cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 api
 
-cd /opt/deploy/react-spa
+cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 web
 curl -fsS http://localhost/

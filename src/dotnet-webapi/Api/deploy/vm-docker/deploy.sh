@@ -5,17 +5,14 @@ GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
 GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
 GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
 TAG="${TAG:?TAG is required}"
-API_HTTP_PORT="${API_HTTP_PORT:-8080}"
-
-docker network inspect template-deployment >/dev/null 2>&1 ||
-  docker network create template-deployment
+HTTP_PORT="${HTTP_PORT:-80}"
 
 printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
 
 cat > .env <<EOF
 GHCR_OWNER=${GHCR_OWNER}
 TAG=${TAG}
-API_HTTP_PORT=${API_HTTP_PORT}
+HTTP_PORT=${HTTP_PORT}
 EOF
 
 docker compose pull
