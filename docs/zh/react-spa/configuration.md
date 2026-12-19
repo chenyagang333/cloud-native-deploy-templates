@@ -9,7 +9,7 @@
 | Variable | 示例 | 用途 |
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | 虚拟机部署目录 |
-| `HTTP_PORT` | `30001` | 对外访问端口 |
+| `REACT_SPA_HTTP_PORT` | `30001` | 对外访问端口 |
 
 ## GitHub 仓库 Secrets
 

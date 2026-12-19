@@ -9,7 +9,7 @@
 | Variable | 示例 | 用途 |
 |---|---|---|
 | `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker` | 虚拟机部署目录 |
-| `HTTP_PORT` | `30000` | Nginx 对外监听端口 |
+| `DOTNET_WEBAPI_HTTP_PORT` | `30000` | Nginx 对外监听端口 |
 
 ## GitHub 仓库 Secrets
 

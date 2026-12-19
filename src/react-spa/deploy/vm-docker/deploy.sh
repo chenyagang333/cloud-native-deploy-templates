@@ -5,14 +5,14 @@ GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
 GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
 GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
 TAG="${TAG:?TAG is required}"
-HTTP_PORT="${HTTP_PORT:-30001}"
+REACT_SPA_HTTP_PORT="${REACT_SPA_HTTP_PORT:-30001}"
 
 printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
 
 cat > .env <<EOF
 GHCR_OWNER=${GHCR_OWNER}
 TAG=${TAG}
-HTTP_PORT=${HTTP_PORT}
+REACT_SPA_HTTP_PORT=${REACT_SPA_HTTP_PORT}
 EOF
 
 docker compose pull
