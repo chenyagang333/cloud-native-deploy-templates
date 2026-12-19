@@ -72,6 +72,7 @@ React SPA Nginx 容器
 
 **容器：** `cloud-native-deploy-templates-react-spa`
 
+<a id="deployment-files"></a>
 ## 部署文件
 
 - `Dockerfile`：构建 React 应用并生成运行镜像。
@@ -81,19 +82,5 @@ React SPA Nginx 容器
 - `deploy.sh`：登录 GHCR、拉取镜像并重建容器。
 - GitHub Actions：执行 lint、构建、发布和部署。
 
-## 本地验证
-
-```bash
-cd src/react-spa
-pnpm install --frozen-lockfile
-pnpm run lint
-pnpm run build
-```
-
-## 部署验证
-
-```bash
-curl -I http://127.0.0.1:30001/
-```
 
 - [配置指南](./configuration)

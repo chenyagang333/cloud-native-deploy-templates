@@ -8,7 +8,7 @@ Add these in **Repository variables** under **Settings** > **Secrets and variabl
 
 | Variable | Example | Purpose |
 |---|---|---|
-| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker` | Deployment directory on the VM |
+| `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker` | VM deployment directory, [view deployable files](./#deployment-files) |
 | `DOTNET_WEBAPI_HTTP_PORT` | `30000` | Host port published by Nginx |
 
 ## GitHub Repository Secrets

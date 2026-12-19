@@ -76,6 +76,7 @@ Nginx container
 
 - [Configuration Guide](./configuration)
 
+<a id="deployment-files"></a>
 ## Deployable Files
 
 - `Dockerfile`: build the application image.
@@ -84,17 +85,3 @@ Nginx container
 - `.env.example`: runtime environment values.
 - `deploy.sh`: log in to GHCR, pull the image, and recreate containers.
 - GitHub Actions: build, test, publish, and deploy.
-
-## Local Validation
-
-```bash
-dotnet restore src/dotnet-webapi/Api/Api.csproj
-dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
-docker build -f src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile -t dotnet-webapi:local src/dotnet-webapi/Api
-```
-
-## Deployment Verification
-
-```bash
-curl -i http://127.0.0.1:30000/health
-```

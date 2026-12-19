@@ -8,7 +8,7 @@ Add these in **Repository variables** under **Settings** > **Secrets and variabl
 
 | Variable | Example | Purpose |
 |---|---|---|
-| `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | Deployment directory on the VM |
+| `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | VM deployment directory, [view deployable files](./#deployment-files) |
 | `REACT_SPA_HTTP_PORT` | `30001` | Public host port |
 
 ## GitHub Repository Secrets

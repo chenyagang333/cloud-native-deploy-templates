@@ -70,6 +70,7 @@ React SPA Nginx container
 
 **Container:** `cloud-native-deploy-templates-react-spa`
 
+<a id="deployment-files"></a>
 ## Deployable Files
 
 - `Dockerfile`
@@ -79,19 +80,5 @@ React SPA Nginx container
 - `deploy.sh`
 - GitHub Actions workflow
 
-## Local Validation
-
-```bash
-cd src/react-spa
-pnpm install --frozen-lockfile
-pnpm run lint
-pnpm run build
-```
-
-## Deployment Verification
-
-```bash
-curl -I http://127.0.0.1:30001/
-```
 
 - [Configuration Guide](./configuration)

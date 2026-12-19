@@ -78,6 +78,7 @@ Nginx 容器
 
 - [配置指南](./configuration)
 
+<a id="deployment-files"></a>
 ## 部署文件
 
 - `Dockerfile`：构建应用镜像。
@@ -86,17 +87,3 @@ Nginx 容器
 - `.env.example`：运行时环境变量示例。
 - `deploy.sh`：登录 GHCR、拉取镜像并重建容器。
 - GitHub Actions：构建、测试、发布和部署。
-
-## 本地验证
-
-```bash
-dotnet restore src/dotnet-webapi/Api/Api.csproj
-dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
-docker build -f src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile -t dotnet-webapi:local src/dotnet-webapi/Api
-```
-
-## 部署验证
-
-```bash
-curl -i http://127.0.0.1:30000/health
-```
