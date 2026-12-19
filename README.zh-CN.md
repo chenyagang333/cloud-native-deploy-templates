@@ -55,8 +55,20 @@ Dockerfile 内的相对路径以构建上下文为起点，不以 Dockerfile 所
 
 工作流只同步对应应用的部署资源到虚拟机，然后执行 `deploy.sh`。
 
+## 模板端口
+
+| 模板 | 虚拟机宿主机端口 | 容器名 |
+|---|---|---|
+| `.NET WebAPI + Nginx` | `30000` | `cloud-native-deploy-templates-dotnet-webapi`、`cloud-native-deploy-templates-dotnet-webapi-proxy` |
+| `React SPA` | `30001` | `cloud-native-deploy-templates-react-spa` |
+
+未来新增的 VM/Docker 模板从 `30002` 开始顺序分配未使用的端口。容器名统一使用仓库前缀 `cloud-native-deploy-templates-`。
+
 ## GitHub 和虚拟机配置
 
+- [文档站点](https://cloud-native-deploy-templates.zzxwzj.com)
+- [.NET WebAPI VM/Docker 模板说明（中文）](src/dotnet-webapi/Api/deploy/vm-docker/README.zh-CN.md)
+- [React SPA VM/Docker 模板说明（中文）](src/react-spa/deploy/vm-docker/README.zh-CN.md)
 - [React SPA VM/Docker 配置指南（中文）](src/react-spa/deploy/vm-docker/CONFIGURATION.zh-CN.md)
 - [.NET WebAPI VM/Docker 配置指南（中文）](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.zh-CN.md)
 
@@ -96,10 +108,11 @@ docker build -f src/react-spa/deploy/vm-docker/Dockerfile -t react-spa:local src
 ```bash
 cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 docker compose ps
-docker compose logs --tail=100 api
+docker compose logs --tail=100
+curl -fsS http://localhost:30000/health
 
 cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
-docker compose logs --tail=100 web
-curl -fsS http://localhost/
+docker compose logs --tail=100
+curl -fsS http://localhost:30001/
 ```

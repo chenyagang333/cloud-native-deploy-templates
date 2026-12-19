@@ -1,0 +1,19 @@
+{
+  "name": "cloud-native-deploy-templates-docs",
+  "packageManager": "pnpm@12.29.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "@iconify/vue": "^5.0.6",
+    "typescript": "^6.0.3",
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-llms": "^1.15.0",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3.4.0"
+  }
+}

@@ -1,16 +1,16 @@
 services:
   api:
     image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
-    container_name: dotnet-webapi
+    container_name: cloud-native-deploy-templates-dotnet-webapi
     restart: unless-stopped
     networks:
       - api
 
   proxy:
     image: nginx:1.30.9-alpine
-    container_name: dotnet-webapi-proxy
+    container_name: cloud-native-deploy-templates-dotnet-webapi-proxy
     ports:
-      - "${HTTP_PORT:-80}:80"
+      - "${HTTP_PORT:-30000}:80"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -21,4 +21,4 @@ services:
 
 networks:
   api:
-    name: dotnet-webapi-network
+    name: cloud-native-deploy-templates-dotnet-webapi-network

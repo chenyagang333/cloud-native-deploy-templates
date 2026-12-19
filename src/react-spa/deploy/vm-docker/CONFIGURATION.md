@@ -19,10 +19,10 @@ The deployment uses ports:
 | Port | Purpose |
 |---|---|
 | `22` | SSH used by GitHub Actions |
-| `80` | React SPA HTTP traffic |
+| `30001` | React SPA HTTP traffic |
 | `443` | HTTPS, optional |
 
-The React container listens internally on port `80` and is published through `HTTP_PORT`, defaulting to `80`.
+The React container listens internally on port `80` and is published through `HTTP_PORT`, defaulting to `30001`.
 
 ## Part 1: GitHub package permissions
 
@@ -65,20 +65,34 @@ Create only one Classic PAT for this tutorial. Do not create both a Fine-grained
 
 Do not put this token in Git, Dockerfile, Compose, `.env`, or screenshots.
 
-## Part 3: Create an SSH key for GitHub Actions
+## Part 3: Create or upload an SSH key
 
-Run this on the workstation where you normally use SSH:
+Choose one of these options.
+
+### Option A: Create or bind a key in the cloud console (recommended)
+
+Azure, Alibaba Cloud, and Tencent Cloud generally support SSH key pairs:
+
+- Azure: choose SSH public key when creating the VM or update it in the VM password/reset-key feature.
+- Alibaba Cloud: create an ECS key pair and bind it to the instance.
+- Tencent Cloud: create or import an SSH key in CVM/Lighthouse and bind it to the instance.
+
+Download and store the private key securely. The console stores or binds the public key.
+
+### Option B: Generate a key locally
+
+Run this on the workstation:
 
 ```bash
 ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-react-deploy"
 ```
 
-Press Enter to accept the default options. A password is optional but may require extra handling by automated SSH.
-
-This creates:
+Press Enter to accept the defaults. This creates:
 
 - `deploy-vm-key`: private key.
 - `deploy-vm-key.pub`: public key.
+
+Upload `deploy-vm-key.pub` in the cloud console, or use the following methods.
 
 ### Add the public key to the VM: choose one option
 
@@ -96,7 +110,7 @@ ssh <VM_USER>@<VM_HOST>
 
 If this connection asks for a password and succeeds, public-key setup can continue.
 
-#### Option 1: Automatic copy (recommended)
+#### Option B1: Automatic public-key copy (recommended)
 
 Use this for Linux/macOS with `ssh-copy-id`, or Windows 10/11 with PowerShell and OpenSSH.
 
@@ -116,7 +130,7 @@ The SSH connection prompts for the VM password. Do not put the password in the c
 
 Replace `<VM_USER>` with the Linux SSH username and `<VM_HOST>` with the VM IP address or hostname.
 
-#### Option 2: Manual copy (fallback)
+#### Option B2: Manual public-key copy (fallback)
 
 Use this if automatic copying is unavailable or you want to inspect the file manually.
 
@@ -178,6 +192,7 @@ Add:
 | Variable | Example | Meaning |
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | Directory on the VM containing the deployment files |
+| `HTTP_PORT` | `30001` | Public VM port that maps to container port `80` |
 
 For each variable:
 
@@ -227,19 +242,23 @@ Follow <a href="https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubun
 
 The deployment workflow uses passwordless `sudo install -d` to create the deployment directory. Configure least-privilege sudoers access for `VM_USER` instead of granting unrestricted sudo access.
 
-### Create the deployment directory
-
-The deployment directory does not need manual creation. The GitHub Actions workflow creates `REACT_SPA_DEPLOY_DIR` before copying the React deployment files.
-
-React is deployed independently. Docker Compose runs only this React application; a reverse proxy can be added later in a separate template.
-
 ## Part 7: Open VM firewall ports
 
-For Ubuntu UFW:
+Recommended: configure the cloud provider security group or network ACL first:
+
+| Purpose | Protocol/port | Source |
+|---|---|---|
+| SSH | TCP `22` | Restrict to the current workstation or trusted office network |
+| React | TCP `30001` | Public or controlled private network |
+| HTTPS | TCP `443` | Public, only if HTTPS is configured |
+
+Cloud security groups usually apply outside the VM. The host firewall is optional.
+
+Optional: configure Ubuntu UFW as a second host-layer firewall:
 
 ```bash
 sudo ufw allow 22/tcp
-sudo ufw allow 80/tcp
+sudo ufw allow 30001/tcp
 sudo ufw enable
 sudo ufw status
 ```
@@ -287,19 +306,9 @@ On the VM:
 cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 web
-curl -I http://127.0.0.1:80/
+docker ps --filter name=cloud-native-deploy-templates-react-spa
+curl -I http://127.0.0.1:30001/
 ```
 
-From a browser or workstation, use `http://<VM_HOST>/`.
+From a browser or workstation, use `http://<VM_HOST>:30001/`.
 
-## Part 10: Roll back
-
-Find a previous commit SHA from GitHub or the workflow run.
-
-```bash
-cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
-export GHCR_OWNER="<github-owner-in-lowercase>"
-export TAG="<previous-full-or-short-commit-sha>"
-docker compose pull
-docker compose up -d --force-recreate
-```

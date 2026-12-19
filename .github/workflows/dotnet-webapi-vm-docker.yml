@@ -93,7 +93,7 @@ jobs:
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TAG: ${{ github.sha }}
-          HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
+          HTTP_PORT: ${{ vars.HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
           host: ${{ secrets.VM_HOST }}

@@ -1,0 +1,113 @@
+/* ==========================================================================
+   全局宽度：恢复 VitePress 原生 Header、Sidebar 与 Aside 布局
+   ========================================================================== */
+
+/* Header 与正文使用同一水平内边距 */
+@media (min-width: 48rem) {
+  .VPNavBar .wrapper,
+  .VPNavBar.has-sidebar .wrapper {
+    padding: 0 1.5rem;
+  }
+}
+
+.VPNavBar > .wrapper > .container {
+  max-width: none;
+}
+
+.VPDoc {
+  padding-inline: var(--learn-content-gutter) !important;
+}
+
+/* Header 功能区保持在 VitePress 内容区内按固定顺序排列 */
+@media (width >= 48rem) {
+  .VPNavBar .content-body {
+    justify-content: flex-start !important;
+    gap: 12px;
+  }
+
+  .VPNavBar .content-body > .menu {
+    order: 1;
+    margin-left: 20px;
+    justify-content: flex-start !important;
+  }
+
+  .VPNavBar .content-body > .search {
+    order: 2;
+    margin-right: 8px;
+  }
+
+  .VPNavBar .content-body > .appearance {
+    order: 3;
+  }
+
+  .VPNavBar .content-body > .translations {
+    order: 4;
+  }
+
+  .VPNavBar .content-body > .social-links {
+    order: 5;
+    margin-right: 0 !important;
+  }
+
+  .VPNavBar .content-body > .extra {
+    order: 6;
+  }
+
+  .VPNavBar .content-body > .hamburger {
+    order: 7;
+  }
+}
+
+@media (width >= 48rem) {
+  .VPNavBar .content-body .search {
+    margin-left: auto;
+  }
+}
+
+/* ==========================================================================
+   3. 正文容器与右侧粘性大纲栏（Aside）
+   ========================================================================== */
+
+/* 放开正文容器最大宽度，实现全宽通栏阅读体验 */
+.VPDoc .container,
+.VPDoc .content,
+.VPDoc .content-container {
+  max-width: 100% !important;
+}
+
+/* 移除导航栏右侧工具图标之间的竖直分隔线 */
+.VPNavBar .content-body > *::before {
+  display: none !important;
+  content: none !important;
+}
+
+@media (min-width: 60rem) {
+  .VPSidebar {
+    margin-top: var(--vp-nav-height);
+  }
+}
+/* 详情页左侧菜单保留右侧分割线 */
+.VPSidebar {
+  padding-inline: var(--learn-content-gutter) !important;
+  border-right: 1px solid var(--vp-c-divider);
+}
+
+.VPSidebar > .curtain {
+  height: 0;
+}
+.VPNavBar.has-sidebar .title {
+  min-width: unset !important;
+  max-width: unset !important;
+}
+.VPNavBar > .divider {
+  padding-inline-start: unset;
+}
+
+@media (min-width: 60rem) {
+  .Layout:has(.VPSidebar) > .learn-footer .learn-footer-main,
+  .Layout:has(.VPSidebar) > .learn-footer .learn-footer-bottom {
+    padding-inline-start: calc(
+      var(--vp-sidebar-width) + var(--learn-content-gutter)
+    ) !important;
+  }
+}

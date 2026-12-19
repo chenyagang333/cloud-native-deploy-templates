@@ -1,0 +1,9 @@
+/* ==========================================================================
+   Local Search Translucent Backdrop (vite/docs style)
+   让本地搜索弹窗的遮罩背景呈半透明毛玻璃效果
+   ========================================================================== */
+
+.VPLocalSearchBox .backdrop {
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}

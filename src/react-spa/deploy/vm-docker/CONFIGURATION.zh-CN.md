@@ -17,8 +17,10 @@
 | 端口 | 用途 |
 |---|---|
 | `22` | GitHub Actions 通过 SSH 登录虚拟机 |
-| `80` | React 网站的 HTTP 访问 |
+| `30001` | React 网站的 HTTP 访问 |
 | `443` | HTTPS，暂时不需要可不开放 |
+
+容器内部仍监听 `80`；宿主机通过固定端口 `30001` 映射。
 
 ## 第一部分：在 GitHub 中允许工作流发布镜像
 
@@ -67,18 +69,32 @@
 
 ## 第三部分：创建 SSH 部署密钥
 
-在自己日常使用 SSH 的电脑上执行：
+选择一种密钥方式。
 
-```bash
+#### 方式 A：在云厂商控制台创建密钥（推荐）
+
+Azure、阿里云、腾讯云等支持在控制台创建或绑定 SSH 密钥：
+
+- Azure：创建 VM 时选择 SSH 公钥，或在 VM 重置密钥入口更新公钥。
+- 阿里云：使用 ECS 密钥对创建并绑定实例。
+- 腾讯云：在 CVM 或轻量应用服务器中创建/导入 SSH 密钥并绑定实例。
+
+下载并安全保存私钥，公钥由云厂商保存在实例配置中。
+
+#### 方式 B：在本机生成密钥
+
+在本机执行：
+
+```powershell
 ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-react-deploy"
 ```
 
 执行时直接按回车接受默认选项。
 
-会生成两个文件：
+会生成：
 
 - `deploy-vm-key`：私钥，只能自己保存。
-- `deploy-vm-key.pub`：公钥，放到虚拟机。
+- `deploy-vm-key.pub`：公钥，可上传到云控制台或追加到虚拟机。
 
 ### 把公钥放到虚拟机：选择其中一种方案
 
@@ -180,6 +196,7 @@ ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
 | 变量名 | 示例 | 含义 |
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | 虚拟机上的 React 部署目录 |
+| `HTTP_PORT` | `30001` | 网站对外使用的虚拟机端口 |
 
 Variables 的值不是密钥，只适合保存部署目录、端口和地址。
 
@@ -229,19 +246,25 @@ ssh -i deploy-vm-key <虚拟机用户名>@<虚拟机IP或域名>
 
 因为部署工作流会通过 SSH 无交互执行 `sudo install -d` 创建部署目录，请确认 `VM_USER` 可以执行该目录创建命令。生产环境建议使用 sudoers 精确授权，而不是给部署用户长期的完全 sudo 权限。
 
-### 创建 React 部署目录
-
-不需要手动创建目录。GitHub Actions 工作流会在同步 React 部署文件前自动创建 `REACT_SPA_DEPLOY_DIR`。
-
-React 是独立部署模板，只由 Docker Compose 运行 React 应用；后续需要反向代理时应在独立的前后端组合模板中添加。
-
 ## 第七部分：开放虚拟机防火墙端口
 
-使用 Ubuntu UFW 时：
+### 推荐：在云厂商控制台配置安全组
+
+Azure、阿里云和腾讯云都可在实例或虚拟网络安全组中开放端口：
+
+| 用途 | 协议/端口 | 来源 |
+|---|---|---|
+| SSH | TCP `22` | 限制为本机或可信办公网 IP |
+| React | TCP `30001` | 公网或受控内网 |
+| HTTPS（可选） | TCP `443` | 公网 |
+
+云安全组配置优先于主机防火墙，只有云端和主机层都允许时流量才能进入。
+
+### 可选：在 Ubuntu 主机防火墙中配置
 
 ```bash
 sudo ufw allow 22/tcp
-sudo ufw allow 80/tcp
+sudo ufw allow 30001/tcp
 sudo ufw enable
 sudo ufw status
 ```
@@ -255,7 +278,7 @@ sudo ufw allow 443/tcp
 同时检查云平台的安全组：
 
 - 保留 SSH `22`，但最好限制可信来源。
-- 对网站开放 `80`。
+- 对网站开放 `30001`。
 - 使用 HTTPS 时开放 `443`。
 
 ## 第八部分：运行部署工作流
@@ -294,23 +317,13 @@ Pull Request 只执行测试和构建，不发布镜像，也不部署到虚拟�
 cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 web
-curl -I http://127.0.0.1:80/
+docker ps --filter name=cloud-native-deploy-templates-react-spa
+curl -I http://127.0.0.1:30001/
 ```
 
 在浏览器或其他电脑中：
 
 ```text
-http://203.0.113.10/
+http://203.0.113.10:30001/
 ```
 
-## 第十部分：回滚到旧版本
-
-从 GitHub 工作流或提交记录中找到旧的 commit SHA：
-
-```bash
-cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
-export GHCR_OWNER="<小写GitHub用户名或组织名>"
-export TAG="<旧commit的完整或短SHA>"
-docker compose pull
-docker compose up -d --force-recreate
-```

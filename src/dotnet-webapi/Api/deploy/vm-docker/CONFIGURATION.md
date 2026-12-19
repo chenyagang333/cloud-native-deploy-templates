@@ -14,7 +14,7 @@ You need:
 - Permission to create a VM deployment directory.
 - GitHub permission to create variables and secrets.
 
-This is a standalone WebAPI template. The API listens internally on port `8080` and is not published directly to the VM. The Nginx container in the same Compose application publishes `HTTP_PORT`, defaulting to `80:80`.
+This is a standalone WebAPI template. The API listens internally on port `8080` and is not published directly to the VM. The Nginx container in the same Compose application publishes `HTTP_PORT`, defaulting to `30000:80`.
 
 ## Part 1: GitHub package permissions
 
@@ -53,7 +53,21 @@ Create only one Classic PAT for this tutorial. Do not create both a Fine-grained
 
 Copy the token immediately and do not commit or share it.
 
-## Part 3: Create an SSH key
+## Part 3: Create or upload an SSH key
+
+Choose one of these options.
+
+### Option A: Create and bind a key in the cloud console (recommended)
+
+Azure, Alibaba Cloud, Tencent Cloud, and other VM providers usually support SSH keys:
+
+- Azure: choose SSH public key when creating the VM, or use the VM password/reset-key feature to update the key.
+- Alibaba Cloud: create an ECS key pair and bind it to the instance.
+- Tencent Cloud: create or import an SSH key in CVM/Lighthouse, then bind it to the instance.
+
+Download and securely store the generated private key. The console stores or binds the public key.
+
+### Option B: Generate a key locally
 
 On the workstation:
 
@@ -75,7 +89,9 @@ ssh <VM_USER>@<VM_HOST>
 
 If this connection asks for a password and succeeds, public-key setup can continue.
 
-#### Option 1: Automatic copy (recommended)
+You can upload `deploy-vm-key.pub` through the cloud console key-pair settings, or copy it with the following methods.
+
+#### Option B1: Automatic public-key copy (recommended)
 
 On Linux or macOS:
 
@@ -91,7 +107,7 @@ Get-Content .\deploy-vm-key.pub | ssh <VM_USER>@<VM_HOST> "mkdir -p ~/.ssh && ca
 
 The first SSH connection prompts for the VM password. Do not put the password in the command.
 
-#### Option 2: Manual copy (fallback)
+#### Option B2: Manual public-key copy (fallback)
 
 1. Read the public key on the workstation:
 
@@ -151,7 +167,7 @@ Add:
 | Variable | Example | Meaning |
 |---|---|---|
 | `DOTNET_WEBAPI_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker` | Directory on the VM containing API deployment files |
-| `HTTP_PORT` | `80` | VM host port published by Nginx |
+| `HTTP_PORT` | `30000` | VM host port published by Nginx |
 
 Create each variable with **New repository variable**.
 
@@ -194,20 +210,19 @@ Follow <a href="https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubun
 
 The deployment workflow uses passwordless `sudo install -d` to create the deployment directory. Configure least-privilege sudoers access for `VM_USER` instead of granting unrestricted sudo access.
 
-### Create the deployment directory
-
-The deployment directory does not need manual creation. The GitHub Actions workflow creates the directory before copying files.
-
-The workflow copies:
-
-- `docker-compose.yml`
-- `nginx.conf`
-- `.env.example`
-- `deploy.sh`
-
 ## Part 7: Configure firewall and SSH
 
-Allow SSH:
+Recommended: configure the cloud provider security group or network ACL first:
+
+| Purpose | Protocol/port | Source |
+|---|---|---|
+| SSH | TCP `22` | Restrict to the current workstation or trusted office network |
+| Web API | TCP `30000` | Public or controlled private network |
+| HTTPS | TCP `443` | Public, only if HTTPS is configured |
+
+Cloud security groups usually apply outside the VM and should be reviewed before adding host-firewall rules.
+
+Optional: configure Ubuntu UFW as a second host-layer firewall:
 
 ```bash
 sudo ufw allow 22/tcp
@@ -218,7 +233,7 @@ sudo ufw status
 Allow the Nginx HTTP port:
 
 ```bash
-sudo ufw allow 80/tcp
+sudo ufw allow 30000/tcp
 ```
 
 Also configure cloud security group rules.
@@ -254,33 +269,10 @@ On the VM:
 cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 docker compose ps
 docker compose logs --tail=100 api
-docker ps --filter name=dotnet-webapi
-docker ps --filter name=dotnet-webapi-proxy
-curl -i http://127.0.0.1/health
+docker ps --filter name=cloud-native-deploy-templates-dotnet-webapi
+docker ps --filter name=cloud-native-deploy-templates-dotnet-webapi-proxy
+curl -i http://127.0.0.1:30000/health
 ```
 
-From another workstation, use `http://<VM_HOST>/health`.
+From another workstation, use `http://<VM_HOST>:30000/health`.
 
-## Part 10: Configure a reverse proxy
-
-This standalone template includes Nginx but no React or cross-application network:
-
-- Nginx publishes VM port `80`.
-- Nginx forwards requests to internal `dotnet-webapi:8080`.
-- The API container does not publish a host port.
-- Nginx and API share a Compose-managed application network.
-- `X-Forwarded-For` and `X-Forwarded-Proto` are forwarded.
-
-HTTPS is optional. Add domain and certificate configuration to `nginx.conf` and open port `443`. Front-end integration belongs in a separate future combined template.
-
-## Part 11: Roll back
-
-Find a previous commit SHA from GitHub.
-
-```bash
-cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
-export GHCR_OWNER="<github-owner-in-lowercase>"
-export TAG="<previous-full-or-short-commit-sha>"
-docker compose pull
-docker compose up -d --force-recreate
-```

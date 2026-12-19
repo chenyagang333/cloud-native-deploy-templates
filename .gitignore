@@ -16,3 +16,7 @@
 Thumbs.db
 
 collected-files.txt
+
+# VitePress
+docs/.vitepress/cache/
+docs/.vitepress/dist/

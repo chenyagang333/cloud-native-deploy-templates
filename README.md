@@ -55,8 +55,20 @@ The repository uses `deploy/` rather than `.deploy/` because deployment assets a
 
 The workflows sync only the affected deployment unit to the VM and run its `deploy.sh` script.
 
+## Template Ports
+
+| Template | VM host port | Container name |
+|---|---|---|
+| `.NET WebAPI + Nginx` | `30000` | `cloud-native-deploy-templates-dotnet-webapi`, `cloud-native-deploy-templates-dotnet-webapi-proxy` |
+| `React SPA` | `30001` | `cloud-native-deploy-templates-react-spa` |
+
+Future VM/Docker templates use the next unused port starting from `30002`. Container names use the repository prefix `cloud-native-deploy-templates-`.
+
 ## GitHub Configuration
 
+- [Documentation site](https://cloud-native-deploy-templates.zzxwzj.com)
+- [.NET WebAPI VM/Docker template README](src/dotnet-webapi/Api/deploy/vm-docker/README.md)
+- [React SPA VM/Docker template README](src/react-spa/deploy/vm-docker/README.md)
 - [React SPA VM/Docker GitHub and VM configuration guide](src/react-spa/deploy/vm-docker/CONFIGURATION.md)
 - [.NET WebAPI VM/Docker GitHub and VM configuration guide](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.md)
 
@@ -93,10 +105,11 @@ After deployment:
 ```bash
 cd /opt/cloud-native-deploy-templates/src/dotnet-webapi/Api/deploy/vm-docker
 docker compose ps
-docker compose logs --tail=100 api
+docker compose logs --tail=100
+curl -fsS http://localhost:30000/health
 
 cd /opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker
 docker compose ps
-docker compose logs --tail=100 web
-curl -fsS http://localhost/
+docker compose logs --tail=100
+curl -fsS http://localhost:30001/
 ```
