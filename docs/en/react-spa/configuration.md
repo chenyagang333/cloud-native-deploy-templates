@@ -4,12 +4,22 @@ Configure GitHub, the VM, SSH access, GHCR, and the firewall before running the 
 
 ## GitHub Repository Variables
 
+Add these in **Repository variables** under **Settings** > **Secrets and variables** > **Actions** > **Variables**:
+
 | Variable | Example | Purpose |
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | Deployment directory on the VM |
 | `HTTP_PORT` | `30001` | Public host port |
 
 ## GitHub Repository Secrets
+
+Add these in **Repository secrets** under **Settings** > **Secrets and variables** > **Actions** > **Secrets**:
+
+> **Prepare these values before creating the secrets:**
+>
+> - `VM_SSH_KEY`: complete [SSH key creation and upload](#ssh-key) first.
+> - `GHCR_USERNAME` and `GHCR_TOKEN`: complete [PAT creation](#create-ghcr-pat) first.
+> - `VM_HOST`, `VM_USER`, and `VM_SSH_PORT`: get them from the VM IP, login username, and SSH configuration.
 
 | Secret | Purpose |
 |---|---|
@@ -20,7 +30,45 @@ Configure GitHub, the VM, SSH access, GHCR, and the firewall before running the 
 | `GHCR_USERNAME` | GitHub username or organization |
 | `GHCR_TOKEN` | PAT with `read:packages` |
 
-## Create the GHCR Personal Access Token
+<a id="ssh-key"></a>
+### SSH Key
+
+Choose one of these options.
+
+#### Option A: Create or bind a key in the cloud console (recommended)
+
+- **Azure:** Choose an SSH public key when creating the VM or update it in the VM reset-key settings.
+- **Alibaba Cloud:** Create an ECS key pair and bind it to the instance.
+- **Tencent Cloud:** Create or import an SSH key in CVM/Lighthouse and bind it to the instance.
+
+Download the private key and test:
+
+```bash
+ssh -i deploy-vm-key <username>@<VM_HOST>
+```
+
+#### Option B: Generate locally and upload the public key
+
+```bash
+ssh-keygen -t ed25519 -f deploy-vm-key -C "github-actions-react-deploy"
+```
+
+Linux/macOS:
+
+```bash
+ssh-copy-id -i deploy-vm-key.pub <username>@<VM_HOST>
+```
+
+Windows PowerShell:
+
+```powershell
+Get-Content .\deploy-vm-key.pub | ssh <username>@<VM_HOST> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+```
+
+Store the private key in `VM_SSH_KEY`. Upload the public key through the cloud console or append it to `~/.ssh/authorized_keys`.
+
+<a id="create-ghcr-pat"></a>
+### Create the GHCR Personal Access Token
 
 Use a Classic PAT for this template:
 
@@ -39,14 +87,6 @@ Use a Classic PAT for this template:
 
 The corresponding GitHub username or organization owner is `GHCR_USERNAME`.
 
-## GitHub Pages
-
-Before the first documentation deployment:
-
-1. Open **Settings** > **Pages**.
-2. Set **Source** to **GitHub Actions**.
-3. Confirm Actions has repository Pages write permissions.
-
 Save the PAT as a repository secret:
 
 1. Open the repository.
@@ -56,11 +96,20 @@ Save the PAT as a repository secret:
 5. Use `GHCR_TOKEN` as the secret name.
 6. Paste the PAT and click **Add secret**.
 
-## SSH and Firewall
+## Docker and VM
 
-Recommended: create or bind an SSH key in the cloud console. Alternative: generate one locally and copy the public key to `~/.ssh/authorized_keys`.
+Follow the [Ubuntu Docker Engine installation guide in Learn](https://learn.zzxwzj.com/cloud-native/docker/engine/install/ubuntu), reconnect to the VM, and verify:
 
-Recommended: configure the VM security group first:
+```bash
+docker ps
+docker compose version
+```
+
+The deployment directory is created automatically by GitHub Actions, and Docker Compose pulls and recreates containers.
+
+## Firewall
+
+Configure the VM security group first:
 
 | Purpose | Port | Source |
 |---|---|---|

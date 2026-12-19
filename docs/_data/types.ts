@@ -12,7 +12,7 @@ export interface ProductPage {
 }
 
 export interface ProductDefinition {
-  iconUrl: string
+  iconUrl?: string
   title: string
   subtitle: string
   link: string

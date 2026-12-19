@@ -6,7 +6,7 @@ export interface CategoryDefinition {
   id: CategoryKey
   title: string
   description: string
-  iconUrl: string
+  iconUrl?: string
   officialUrl: string
   link: string
   emptyText: string
@@ -23,18 +23,18 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       id: 'dotnet-webapi',
       title: '.NET WebAPI',
       description: 'Standalone Docker and VM deployment with Nginx reverse proxy.',
-      iconUrl: ICONS.logo,
+      iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
       link: '/dotnet-webapi/',
       emptyText: 'No .NET WebAPI template items yet.',
       products: [
         {
-          iconUrl: ICONS.logo,
+          iconUrl: undefined,
           title: '.NET WebAPI',
           subtitle: 'Architecture, configuration, Docker, Nginx, GitHub Actions, and VM deployment.',
           link: '/dotnet-webapi/',
           pages: [
-            { title: 'Template README', link: '/dotnet-webapi/readme' },
+            { title: 'Overview', link: '/dotnet-webapi/' },
             { title: 'Configuration Guide', link: '/dotnet-webapi/configuration' },
           ],
         },
@@ -44,18 +44,18 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       id: 'react-spa',
       title: 'React SPA',
       description: 'Standalone React and Nginx Docker deployment for Linux VMs.',
-      iconUrl: ICONS.logo,
+      iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
       link: '/react-spa/',
       emptyText: 'No React SPA template items yet.',
       products: [
         {
-          iconUrl: ICONS.logo,
+          iconUrl: undefined,
           title: 'React SPA',
           subtitle: 'Architecture, configuration, Docker, GitHub Actions, and VM deployment.',
           link: '/react-spa/',
           pages: [
-            { title: 'Template README', link: '/react-spa/readme' },
+            { title: 'Overview', link: '/react-spa/' },
             { title: 'Configuration Guide', link: '/react-spa/configuration' },
           ],
         },
@@ -67,18 +67,18 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       id: 'dotnet-webapi',
       title: '.NET WebAPI',
       description: '独立的 Docker 与 Linux 虚拟机部署模板，包含 Nginx 反向代理。',
-      iconUrl: ICONS.logo,
+      iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
       link: '/zh/dotnet-webapi/',
       emptyText: '暂无 .NET WebAPI 模板内容。',
       products: [
         {
-          iconUrl: ICONS.logo,
+          iconUrl: undefined,
           title: '.NET WebAPI',
           subtitle: '架构、配置、Docker、Nginx、GitHub Actions 与虚拟机部署。',
           link: '/zh/dotnet-webapi/',
           pages: [
-            { title: '模板说明', link: '/zh/dotnet-webapi/readme' },
+            { title: '模板概览', link: '/zh/dotnet-webapi/' },
             { title: '配置指南', link: '/zh/dotnet-webapi/configuration' },
           ],
         },
@@ -88,18 +88,18 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       id: 'react-spa',
       title: 'React SPA',
       description: '独立的 React 与 Nginx Docker Linux 虚拟机部署模板。',
-      iconUrl: ICONS.logo,
+      iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
       link: '/zh/react-spa/',
       emptyText: '暂无 React SPA 模板内容。',
       products: [
         {
-          iconUrl: ICONS.logo,
+          iconUrl: undefined,
           title: 'React SPA',
           subtitle: '架构、配置、Docker、GitHub Actions 与虚拟机部署。',
           link: '/zh/react-spa/',
           pages: [
-            { title: '模板说明', link: '/zh/react-spa/readme' },
+            { title: '模板概览', link: '/zh/react-spa/' },
             { title: '配置指南', link: '/zh/react-spa/configuration' },
           ],
         },

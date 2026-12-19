@@ -3,13 +3,7 @@ import { categories } from './categories.ts'
 
 function buildNav(locale: 'en' | 'zh'): DefaultTheme.NavItem[] {
   const templates = categories[locale]
-  const prefix = locale === 'zh' ? '/zh/' : '/'
   return [
-    {
-      text: locale === 'zh' ? '查看所有模板' : 'View all templates',
-      link: `${prefix}templates/`,
-      activeMatch: `${prefix}templates/`,
-    },
     {
       text: locale === 'zh' ? '模板' : 'Templates',
       items: templates.map((cat) => ({

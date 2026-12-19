@@ -37,9 +37,10 @@
 - Keep application source code under `src/` and documentation under `docs/`; the VitePress documentation code is not application source code.
 - Keep the documentation domain `cloud-native-deploy-templates.zzxwzj.com` and preserve the Learn-compatible VitePress logo identity.
 - Keep only `/logo.webp` in `docs/public/` until a custom domain is configured. Add `CNAME` only during custom-domain setup, and remove unrelated static assets.
-- Header navigation must include `View all templates` / `查看所有模板` and a `Templates` / `模板` dropdown. Add every future template to this dropdown and to `docs/_data/categories.ts`.
+- Header navigation must include a `Templates` / `模板` dropdown. Add every future template to this dropdown and to `docs/_data/categories.ts`.
 - The documentation footer resource list must contain only `Learn`; GitHub remains in the header social links.
-- Add English and Chinese documentation pages for every template: overview, README, and configuration guide.
+- Add English and Chinese documentation pages for every template: overview and configuration guide. Merge README content into the overview page; do not create separate README pages or Markdown under `deploy/` directories.
+- Template overview pages must use the same learning modules: project files, what the template solves, project structure, runtime architecture, host/container/port names, deployable files, local validation, and deployment verification.
 - React deployment directories use `src/<application>/deploy/<target>/`; .NET deployment directories use `src/<application>/<Project>/deploy/<target>/`.
 - Prefer clear role-oriented names such as `catalog-service` or `billing-service` for business services. Avoid framework-only names when they obscure the service's responsibility.
 - Workflow names describe the action unit as `<application>-<deployment-target>.yml`; deployment directories describe assets relative to the concrete project. This name/order difference is intentional.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useData } from 'vitepress'
+import { Icon } from '@iconify/vue'
 import { homeContent } from '../../../_data/home'
 import LazyIcon from '../components/LazyIcon.vue'
 
@@ -30,6 +31,23 @@ const footer = computed(() =>
                 :size="20"
               />
               <span>{{ item.text }}</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="learn-footer-col">
+        <p class="learn-footer-heading">{{ footer.socialTitle }}</p>
+        <ul class="learn-footer-list">
+          <li>
+            <a
+              href="https://github.com/chenyagang333/cloud-native-deploy-templates"
+              class="learn-footer-link learn-footer-social"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon icon="simple-icons:github" class="learn-footer-gh-icon" aria-label="GitHub" />
+              <span>GitHub</span>
             </a>
           </li>
         </ul>

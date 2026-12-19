@@ -15,7 +15,7 @@ const activeCategory = computed(() => {
   return (
     list.find((cat) => {
       const catBase = withBase(cat.link);
-      return currentPath.startsWith(catBase) && currentPath !== catBase;
+      return currentPath.startsWith(catBase);
     }) ?? null
   );
 });
@@ -38,6 +38,7 @@ const activeItem = computed(() => {
   <div v-if="activeItem" class="learn-sidebar-context">
     <div class="learn-sidebar-item">
       <LazyIcon
+        v-if="activeItem.iconUrl"
         :icon-url="activeItem.iconUrl"
         :fallback="activeItem.title.slice(0, 1).toUpperCase()"
         :size="30"
