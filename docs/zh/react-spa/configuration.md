@@ -39,6 +39,14 @@
 
 对应的 GitHub 用户名或组织名填写到 `GHCR_USERNAME`。
 
+## GitHub Pages
+
+第一次部署文档站前：
+
+1. 打开 **Settings** > **Pages**。
+2. 将 **Source** 设置为 **GitHub Actions**。
+3. 确认 Actions 工作流拥有仓库 Pages 写入权限。
+
 然后保存到仓库 Secret：
 
 1. 打开仓库。

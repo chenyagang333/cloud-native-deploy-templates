@@ -67,10 +67,10 @@ Future VM/Docker templates use the next unused port starting from `30002`. Conta
 ## GitHub Configuration
 
 - [Documentation site](https://cloud-native-deploy-templates.zzxwzj.com)
-- [.NET WebAPI VM/Docker template README](src/dotnet-webapi/Api/deploy/vm-docker/README.md)
-- [React SPA VM/Docker template README](src/react-spa/deploy/vm-docker/README.md)
-- [React SPA VM/Docker GitHub and VM configuration guide](src/react-spa/deploy/vm-docker/CONFIGURATION.md)
-- [.NET WebAPI VM/Docker GitHub and VM configuration guide](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.md)
+- [.NET WebAPI template documentation](docs/en/dotnet-webapi/)
+- [React SPA template documentation](docs/en/react-spa/)
+- [.NET WebAPI 配置文档](docs/zh/dotnet-webapi/)
+- [React SPA 配置文档](docs/zh/react-spa/)
 
 ## Local Development
 

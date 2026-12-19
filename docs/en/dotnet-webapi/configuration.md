@@ -82,6 +82,18 @@ docker compose version
 
 The deployment directory and container network are created automatically by GitHub Actions and Docker Compose.
 
+## GitHub Pages
+
+Before the first documentation deployment:
+
+1. Open the repository.
+2. Open **Settings**.
+3. Open **Pages**.
+4. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+5. Keep the repository's Actions workflow permissions able to write Pages.
+
+The workflow also passes `enablement: true` to `actions/configure-pages`, so it can enable Pages when repository permissions allow it.
+
 ## Firewall
 
 Prefer the cloud provider security group:

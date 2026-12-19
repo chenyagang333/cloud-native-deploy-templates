@@ -13,6 +13,7 @@
 - For .NET applications, keep the solution above its project directories: `src/<application>/<application>.slnx` plus `src/<application>/<Project>/`.
 - Name the main WebAPI project `Api`; keep the outer template name in kebab-case, for example `dotnet-webapi`.
 - Keep deployment configuration project-scoped so each application is independently reusable.
+- Keep deployment instructions in `docs/en/<template>/` and `docs/zh/<template>/`, not in Markdown files under `deploy/` directories.
 - Do not duplicate application source code for VM, Docker, Kubernetes, or other deployment targets.
 - An application's deployment target owns its Dockerfile, Compose file, scripts, environment examples, and platform manifests.
 - Future deployment targets belong with the concrete project, for example `src/react-spa/deploy/k8s/` or `src/dotnet-webapi/Api/deploy/k8s/`.
@@ -35,7 +36,7 @@
 - Docker networks should use the repository/template prefix, for example `cloud-native-deploy-templates-dotnet-webapi-network`.
 - Keep application source code under `src/` and documentation under `docs/`; the VitePress documentation code is not application source code.
 - Keep the documentation domain `cloud-native-deploy-templates.zzxwzj.com` and preserve the Learn-compatible VitePress logo identity.
-- Keep only `/logo.webp` and `CNAME` in `docs/public/`; remove unrelated static assets.
+- Keep only `/logo.webp` in `docs/public/` until a custom domain is configured. Add `CNAME` only during custom-domain setup, and remove unrelated static assets.
 - Header navigation must include `View all templates` / `查看所有模板` and a `Templates` / `模板` dropdown. Add every future template to this dropdown and to `docs/_data/categories.ts`.
 - The documentation footer resource list must contain only `Learn`; GitHub remains in the header social links.
 - Add English and Chinese documentation pages for every template: overview, README, and configuration guide.

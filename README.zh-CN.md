@@ -67,15 +67,10 @@ Dockerfile 内的相对路径以构建上下文为起点，不以 Dockerfile 所
 ## GitHub 和虚拟机配置
 
 - [文档站点](https://cloud-native-deploy-templates.zzxwzj.com)
-- [.NET WebAPI VM/Docker 模板说明（中文）](src/dotnet-webapi/Api/deploy/vm-docker/README.zh-CN.md)
-- [React SPA VM/Docker 模板说明（中文）](src/react-spa/deploy/vm-docker/README.zh-CN.md)
-- [React SPA VM/Docker 配置指南（中文）](src/react-spa/deploy/vm-docker/CONFIGURATION.zh-CN.md)
-- [.NET WebAPI VM/Docker 配置指南（中文）](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.zh-CN.md)
-
-对应的英文配置指南：
-
-- [React SPA VM/Docker configuration guide](src/react-spa/deploy/vm-docker/CONFIGURATION.md)
-- [.NET WebAPI VM/Docker configuration guide](src/dotnet-webapi/Api/deploy/vm-docker/CONFIGURATION.md)
+- [.NET WebAPI 模板文档](docs/zh/dotnet-webapi/)
+- [React SPA 模板文档](docs/zh/react-spa/)
+- [English .NET WebAPI documentation](docs/en/dotnet-webapi/)
+- [English React SPA documentation](docs/en/react-spa/)
 
 ## 本地开发
 

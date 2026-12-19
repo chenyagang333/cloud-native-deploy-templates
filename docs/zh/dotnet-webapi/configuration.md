@@ -80,6 +80,18 @@ docker compose version
 
 部署目录和容器网络由 GitHub Actions 与 Docker Compose 自动创建。
 
+## GitHub Pages
+
+第一次部署文档站前：
+
+1. 打开仓库。
+2. 打开 **Settings**。
+3. 打开 **Pages**。
+4. 在 **Build and deployment** 中将 **Source** 设置为 **GitHub Actions**。
+5. 保持仓库 Actions 工作流拥有 Pages 写入权限。
+
+工作流已在 `actions/configure-pages` 中设置 `enablement: true`，仓库权限允许时可自动启用 Pages。
+
 ## 防火墙
 
 优先在云厂商安全组配置：

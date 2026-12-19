@@ -39,6 +39,14 @@ Use a Classic PAT for this template:
 
 The corresponding GitHub username or organization owner is `GHCR_USERNAME`.
 
+## GitHub Pages
+
+Before the first documentation deployment:
+
+1. Open **Settings** > **Pages**.
+2. Set **Source** to **GitHub Actions**.
+3. Confirm Actions has repository Pages write permissions.
+
 Save the PAT as a repository secret:
 
 1. Open the repository.
