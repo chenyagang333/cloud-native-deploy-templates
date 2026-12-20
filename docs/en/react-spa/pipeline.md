@@ -38,12 +38,14 @@ on:
   pull_request:
     paths:
       - "src/react-spa/**"
+      - ".github/workflows/react-spa-vm-docker.yml"
   push:
     branches: [main]
     tags:
       - "v*"
     paths:
       - "src/react-spa/**"
+      - ".github/workflows/react-spa-vm-docker.yml"
   workflow_dispatch:
 
 permissions:
@@ -201,7 +203,7 @@ Double braces are GitHub expressions, not Bash variables. They are replaced befo
 ### 1. Workflow name and triggers
 
 - `name: Deploy React SPA to VM with Docker` controls the displayed workflow name.
-- `on.pull_request.paths` matches pull requests that change `src/react-spa/**`.
+- `on.pull_request.paths` matches pull requests that change `src/react-spa/**` or `.github/workflows/react-spa-vm-docker.yml`.
 - `on.push.branches: [main]` builds and deploys pushes to `main`.
 - `on.push.tags: ['v*']` builds SemVer releases from `v`-prefixed tags.
 - The push event uses the same path filter.

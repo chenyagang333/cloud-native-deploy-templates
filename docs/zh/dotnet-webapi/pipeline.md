@@ -37,12 +37,14 @@ on:
   pull_request:
     paths:
       - "src/dotnet-webapi/**"
+      - ".github/workflows/dotnet-webapi-vm-docker.yml"
   push:
     branches: [main]
     tags:
       - "v*"
     paths:
       - "src/dotnet-webapi/**"
+      - ".github/workflows/dotnet-webapi-vm-docker.yml"
   workflow_dispatch:
 
 permissions:
@@ -214,7 +216,7 @@ on:
 ```
 
 - `pull_request`表示 Pull Request事件。
-- `paths`是过滤器。只有改动匹配 `src/dotnet-webapi/**`的 Pull Request才运行。
+- `paths`是过滤器。改动匹配 `src/dotnet-webapi/**`或 `.github/workflows/dotnet-webapi-vm-docker.yml`的事件才运行。
 - `push`表示推送事件；`branches: [main]`允许日常开发分支 `main` 构建。
 - `push.tags: ['v*']`允许推送 `v` 前缀的 SemVer 标签触发正式版本构建。
 - Push同样带 `paths`，因此无关源码推送不会触发部署。

@@ -37,12 +37,14 @@ on:
   pull_request:
     paths:
       - "src/dotnet-webapi/**"
+      - ".github/workflows/dotnet-webapi-vm-docker.yml"
   push:
     branches: [main]
     tags:
       - "v*"
     paths:
       - "src/dotnet-webapi/**"
+      - ".github/workflows/dotnet-webapi-vm-docker.yml"
   workflow_dispatch:
 
 permissions:
@@ -214,7 +216,7 @@ on:
 ```
 
 - `pull_request` reacts to pull-request events.
-- `paths` prevents unrelated changes from running this workflow.
+- `paths` prevents unrelated changes from running this workflow. It includes both `src/dotnet-webapi/**` and `.github/workflows/dotnet-webapi-vm-docker.yml`, so application or pipeline changes trigger it.
 - `push.branches: [main]` permits branch builds and deployments from `main`.
 - `push.tags: ['v*']` permits SemVer release builds when a `v`-prefixed tag is pushed.
 - The push event has the same path filter.

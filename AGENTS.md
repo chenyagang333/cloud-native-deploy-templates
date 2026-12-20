@@ -71,7 +71,7 @@ Create one source directory at `src/<application>/` and place deployment assets 
 - Place an application-local `.dockerignore` at the Docker build-context root.
 - Put platform configuration and Docker build instructions in the concrete project's `deploy/<target>/` directory.
 - Add an application-and-target workflow under `.github/workflows/`.
-- Add a `push.paths` and `pull_request.paths` filter covering `src/<application>/**`.
+- Add a `push.paths` and `pull_request.paths` filter covering `src/<application>/**` and the application workflow file under `.github/workflows/`, so source and pipeline changes both trigger the workflow.
 - Sync only the application deployment unit and set `strip_components` to the VM/Docker source path depth:
   - `src/<application>/deploy/<target>/`: 4 components
   - `src/<application>/<Project>/deploy/<target>/`: 5 components

@@ -38,12 +38,14 @@ on:
   pull_request:
     paths:
       - "src/react-spa/**"
+      - ".github/workflows/react-spa-vm-docker.yml"
   push:
     branches: [main]
     tags:
       - "v*"
     paths:
       - "src/react-spa/**"
+      - ".github/workflows/react-spa-vm-docker.yml"
   workflow_dispatch:
 
 permissions:
@@ -201,7 +203,7 @@ YAML 通过缩进表示层级，`key: value`表示配置项，`-`表示列表项
 ### 1. 工作流名称和触发
 
 - `name: Deploy React SPA to VM with Docker`只控制 Actions页面显示名。
-- `on.pull_request.paths`只匹配 `src/react-spa/**`的 Pull Request。
+- `on.pull_request.paths`匹配修改 `src/react-spa/**`或 `.github/workflows/react-spa-vm-docker.yml`的 Pull Request。
 - `on.push.branches: [main]`会构建并部署日常开发分支 `main`。
 - `on.push.tags: ['v*']`会为 `v` 前缀标签构建 SemVer 正式版本。
 - Push同样带路径过滤。
