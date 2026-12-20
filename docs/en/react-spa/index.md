@@ -49,7 +49,7 @@ Key files:
 - `Dockerfile`: build static assets and copy them into Nginx.
 - `docker-compose.yml`: start the React container and publish the host port.
 - `nginx.conf`: serve static assets and SPA fallback routes.
-- `deploy.sh`: log in to GHCR, pull the commit-SHA image, and recreate the container.
+- `deploy.sh`: log in to GHCR, pull the branch or SemVer image, and recreate the container.
 - `.env.example`: runtime Compose values.
 
 ## Runtime architecture

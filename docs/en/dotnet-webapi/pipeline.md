@@ -10,7 +10,8 @@ Read [Overview](./), [Deployment Files](./deployment-files), this guide, and [Co
 Push or manual run
   -> restore and build API
   -> build API image
-  -> publish commit-SHA tag to GHCR
+  -> clean only the current branch tag
+  -> publish branch or SemVer tag to GHCR
   -> SSH prepare VM
   -> SCP deployment files
   -> run deploy.sh
@@ -22,7 +23,7 @@ Browser -> VM port 30000 -> Nginx proxy -> API container port 8080
 | Stage | Runs on | Input | Output |
 |---|---|---|---|
 | Validate | GitHub runner | `Api.csproj` | successful Release build |
-| Publish | GitHub runner | API Docker build context | commit-SHA image in GHCR |
+| Publish | GitHub runner | API Docker build context | current branch or SemVer image in GHCR |
 | Prepare VM | GitHub runner via SSH | VM path variable | deployment directory |
 | Sync | GitHub runner via SCP | Compose, Nginx, environment, script | runtime files on the VM |
 | Deploy | VM shell | GHCR values, tag, host port | API and Nginx containers |
@@ -38,6 +39,8 @@ on:
       - "src/dotnet-webapi/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/dotnet-webapi/**"
   workflow_dispatch:
@@ -52,10 +55,21 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ghcr-${{ github.repository }}-dotnet-webapi
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.deployment-tag.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Cleanup current branch image
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          delete-tags: ${{ github.ref_name }}
+          dry-run: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
@@ -75,9 +89,16 @@ jobs:
         with:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
-            type=sha,format=long,prefix=
-            type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - name: Set deployment tag
+        id: deployment-tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -124,7 +145,7 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ github.sha }}
+          TAG: ${{ needs.test-and-build.outputs.tag }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
@@ -164,7 +185,7 @@ The workflow is YAML. Indentation creates hierarchy, `key: value` defines a sett
 | `needs:` | Waits for another job to succeed |
 | `id:` | Names a step so later steps can read its outputs |
 
-Double braces are GitHub expressions evaluated before execution. For example, `github.sha` becomes the current commit SHA and `secrets.VM_HOST` becomes the saved VM address. They are not Bash variables.
+Double braces are GitHub expressions evaluated before execution. For example, `github.ref_name` becomes the current branch or tag name and `secrets.VM_HOST` becomes the saved VM address. They are not Bash variables.
 
 The `|` in `script: |` is YAML's multiline-string marker. All indented lines are passed to the SSH Action as one shell script.
 
@@ -183,6 +204,8 @@ on:
       - "src/dotnet-webapi/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/dotnet-webapi/**"
   workflow_dispatch:
@@ -190,7 +213,8 @@ on:
 
 - `pull_request` reacts to pull-request events.
 - `paths` prevents unrelated changes from running this workflow.
-- `push.branches: [main]` permits automatic release only from `main`.
+- `push.branches: [main]` permits branch builds and deployments from `main`.
+- `push.tags: ['v*']` permits SemVer release builds when a `v`-prefixed tag is pushed.
 - The push event has the same path filter.
 - `workflow_dispatch` adds a manual **Run workflow** action.
 
@@ -213,6 +237,8 @@ env:
 
 Top-level `env` is available to the whole workflow. Login and image metadata reuse `env.GHCR_REGISTRY` instead of duplicating `ghcr.io`.
 
+Before a branch build, `dataaxiom/ghcr-cleanup-action` deletes only `github.ref_name`, which is `main`. It does not match SemVer names, and the action retains the underlying package version if other tags still reference it. The package must grant this repository package Admin access in GHCR Package Settings. Formal `v*` pushes run no cleanup step.
+
 ## 3. The `test-and-build` job
 
 ```yaml
@@ -226,6 +252,24 @@ jobs:
 - `test-and-build` is a job ID. The deployment job later refers to it with `needs`.
 - `runs-on` selects a GitHub-hosted Ubuntu runner.
 - `steps` run sequentially from top to bottom.
+- `concurrency.group` gives this application a single GHCR build/deployment cleanup queue, so two runs cannot race against the same package tags.
+- `cancel-in-progress: false` lets the active run finish instead of cancelling it when a new run starts.
+- `outputs.tag` publishes `steps.deployment-tag.outputs.value` to the later `deploy` job.
+
+```yaml
+concurrency:
+  group: ghcr-${{ github.repository }}-dotnet-webapi
+  cancel-in-progress: false
+outputs:
+  tag: ${{ steps.deployment-tag.outputs.value }}
+```
+
+- `concurrency:` starts the serialized-run settings.
+- `group:` is the unique queue name, combining repository and application names.
+- `cancel-in-progress: false` means waiting runs are retained rather than discarded.
+- `outputs:` declares values that one job exposes to another job.
+- `tag:` names the exposed output.
+- `steps.deployment-tag.outputs.value` reads the value written by the step whose ID is `deployment-tag`.
 
 ### 3.1 Checkout
 
@@ -248,7 +292,28 @@ jobs:
 - `tr` converts it to lowercase because GHCR image repository names must be lowercase.
 - Appending `GHCR_OWNER=...` to `$GITHUB_ENV` makes it available to later steps in the same job.
 
-### 3.3 Install .NET
+### 3.3 Cleanup the current branch image
+
+```yaml
+- name: Cleanup current branch image
+  if: github.event_name == 'push' && github.ref_type == 'branch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
+  with:
+    delete-tags: ${{ github.ref_name }}
+    dry-run: false
+```
+
+- `name:` gives the cleanup step a readable log title.
+- `if:` runs the step only for a push whose ref is a branch.
+- `github.event_name == 'push'` verifies that the workflow was started by a branch/tag push.
+- `github.ref_type == 'branch'` excludes tag pushes such as `v1.2.3`.
+- `uses:` runs the published GHCR cleanup Action at major version `v1`.
+- `with:` supplies inputs to the cleanup Action.
+- `delete-tags:` receives `github.ref_name`, which is `main` for this workflow.
+- `dry-run: false` performs real deletion instead of only previewing matches.
+- Formal SemVer tags are not selected, and the package version remains if another tag still references it.
+
+### 3.4 Install .NET
 
 ```yaml
 - uses: actions/setup-dotnet@v6
@@ -258,7 +323,7 @@ jobs:
 
 `with` configures the Action. The selected SDK is .NET 10, allowing the latest patch in that release line.
 
-### 3.4 Restore and build
+### 3.5 Restore and build
 
 ```yaml
 - run: dotnet restore src/dotnet-webapi/Api/Api.csproj
@@ -267,7 +332,7 @@ jobs:
 
 Restore downloads NuGet dependencies for the concrete project. Build compiles it in Release mode. `--no-restore` avoids repeating the previous step and ensures dependency restoration remains explicit.
 
-### 3.5 Prepare Buildx
+### 3.6 Prepare Buildx
 
 ```yaml
 - uses: docker/setup-buildx-action@v4.4.1
@@ -275,7 +340,7 @@ Restore downloads NuGet dependencies for the concrete project. Build compiles it
 
 This configures a BuildKit-capable builder for the later image build.
 
-### 3.6 Log in to GHCR outside pull requests
+### 3.7 Log in to GHCR outside pull requests
 
 ```yaml
 - name: Login to GHCR
@@ -292,7 +357,7 @@ This configures a BuildKit-capable builder for the later image build.
 - `username` is the event actor.
 - `password` uses GitHub's temporary token, not a token committed to the repository.
 
-### 3.7 Generate image metadata
+### 3.8 Generate image metadata
 
 ```yaml
 - name: Generate image metadata
@@ -304,14 +369,39 @@ This configures a BuildKit-capable builder for the later image build.
 
 ```yaml
 tags: |
-  type=sha,format=long,prefix=
-  type=sha,format=short,prefix=sha-
-  type=raw,value=latest,enable={{is_default_branch}}
+  type=ref,event=branch
+  type=semver,pattern={{version}}
 ```
 
-The long SHA is the immutable release identity. The short `sha-` tag is readable for operators. `latest` is generated only on the default branch.
+- `tags: |` declares a multiline value named `tags`. The `|` tells YAML to preserve the following indented lines as literal text; each line is one tag-generation rule passed to `docker/metadata-action`.
+- `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`.
+- `type=semver,pattern={{version}}` is the second rule. `type=semver` recognizes a semantic-version tag, and `pattern={{version}}` generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
+- Pull requests do not publish an image. Branch builds maintain `main`, while formal tag builds maintain only the corresponding SemVer tag.
 
-### 3.8 Build and publish the image
+#### 3.8.1 Set the deployment tag
+
+```yaml
+- name: Set deployment tag
+  id: deployment-tag
+  run: |
+    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+    else
+      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+    fi
+```
+
+- `name:` gives the shell step a readable title.
+- `id: deployment-tag` names this step so later jobs can read `steps.deployment-tag.outputs.value`.
+- `run: |` executes the indented Bash block.
+- `GITHUB_REF_TYPE` is `tag` for a `v*` push and `branch` for a branch push.
+- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]` checks for a tag event.
+- `${GITHUB_REF_NAME#v}` removes the leading `v` from a tag such as `v1.2.3`.
+- `echo "value=..." >> "$GITHUB_OUTPUT"` writes the result in the key/value output format.
+- The `else` branch writes the branch name unchanged, such as `main`.
+- `fi` closes the Bash `if` block.
+
+### 3.9 Build and publish the image
 
 ```yaml
 - name: Build and push
@@ -371,12 +461,12 @@ env:
   GHCR_OWNER: ${{ github.repository_owner }}
   GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
   GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ github.sha }}
+  TAG: ${{ needs.test-and-build.outputs.tag }}
   DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
   DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
 ```
 
-Credentials come from encrypted Secrets, the commit tag comes from `github.sha`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists.
+Credentials come from encrypted Secrets, the deployment tag comes from `test-and-build.outputs.tag`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists.
 
 ### 4.4 Run the deployment script
 

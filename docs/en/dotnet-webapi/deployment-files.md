@@ -179,14 +179,14 @@ server {
 
 ```dotenv
 GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-commit-sha
+TAG=replace-with-main-or-semver-tag
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
 Each value has one purpose:
 
 - `GHCR_OWNER`: GitHub user or organization that owns the API image.
-- `TAG`: the exact commit-SHA image tag.
+- `TAG`: the current branch name or complete SemVer image tag.
 - `DOTNET_WEBAPI_HTTP_PORT`: the public VM port, fixed at `30000` for this template.
 
 The workflow supplies real values; this file is a safe documentation template.
@@ -244,6 +244,6 @@ docker image prune -f
 
 **Problem solved:** the same build, publication, file copy, and deployment sequence should run on every eligible change.
 
-`.github/workflows/dotnet-webapi-vm-docker.yml` has `test-and-build` and `deploy` jobs. It restores and builds `Api.csproj`, publishes a commit-SHA image, prepares the VM, copies only the deployment unit with `strip_components: 5`, and runs `deploy.sh`.
+`.github/workflows/dotnet-webapi-vm-docker.yml` has `test-and-build` and `deploy` jobs. It restores and builds `Api.csproj`, clears only the current branch tag before publishing a branch or SemVer image, prepares the VM, copies only the deployment unit with `strip_components: 5`, and runs `deploy.sh`.
 
 Continue with the [Pipeline Guide](./pipeline) for the complete workflow source and a top-to-bottom execution explanation.

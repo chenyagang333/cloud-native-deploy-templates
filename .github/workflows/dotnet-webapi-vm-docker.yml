@@ -6,6 +6,8 @@ on:
       - "src/dotnet-webapi/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/dotnet-webapi/**"
   workflow_dispatch:
@@ -20,10 +22,21 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ghcr-${{ github.repository }}-dotnet-webapi
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.deployment-tag.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Cleanup current branch image
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          delete-tags: ${{ github.ref_name }}
+          dry-run: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
@@ -43,9 +56,16 @@ jobs:
         with:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
-            type=sha,format=long,prefix=
-            type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - name: Set deployment tag
+        id: deployment-tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -92,7 +112,7 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ github.sha }}
+          TAG: ${{ needs.test-and-build.outputs.tag }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:

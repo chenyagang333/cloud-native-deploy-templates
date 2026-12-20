@@ -49,7 +49,7 @@ src/react-spa/
 - `Dockerfile` 构建静态资源并复制到 Nginx 镜像。
 - `docker-compose.yml` 启动 React 容器并映射宿主机端口。
 - `nginx.conf` 配置静态资源缓存和 SPA 路由回退。
-- `deploy.sh` 登录 GHCR、拉取提交 SHA 镜像并重建容器。
+- `deploy.sh` 登录 GHCR、拉取分支名或 SemVer 镜像并重建容器。
 - `.env.example` 展示运行时环境变量。
 
 ## 运行架构

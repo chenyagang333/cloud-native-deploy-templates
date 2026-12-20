@@ -48,7 +48,7 @@ src/dotnet-webapi/
 - `Dockerfile` 把应用编译、发布并放入运行镜像。
 - `docker-compose.yml` 启动 API 和 Nginx 两个容器。
 - `nginx.conf` 配置反向代理和转发请求头。
-- `deploy.sh` 登录 GHCR、拉取提交 SHA 镜像并重建容器。
+- `deploy.sh` 登录 GHCR、拉取分支名或 SemVer 镜像并重建容器。
 - `.env.example` 展示运行时需要的环境变量。
 
 ## 运行架构

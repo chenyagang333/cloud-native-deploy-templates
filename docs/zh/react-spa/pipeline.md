@@ -13,7 +13,8 @@
   -> lint
   -> build
   -> 用 Dockerfile 构建镜像
-  -> 以提交 SHA 标签发布到 GHCR
+  -> 先清理当前分支标签对应的旧镜像
+  -> 发布分支名或 SemVer 标签到 GHCR
   -> SSH 准备虚拟机
   -> SCP 同步部署文件
   -> 运行 deploy.sh
@@ -23,7 +24,7 @@
 | 阶段 | 运行位置 | 输入 | 输出 |
 |---|---|---|---|
 | 校验源码 | GitHub Runner | `src/react-spa` | 锁文件、lint、build结果 |
-| 构建镜像 | GitHub Runner | React 构建上下文和 Dockerfile | 以提交 SHA 为标签的 GHCR 镜像 |
+| 构建镜像 | GitHub Runner | React 构建上下文和 Dockerfile | 以分支名或 SemVer 为标签的 GHCR 镜像 |
 | 准备虚拟机 | Runner 通过 SSH | 密钥与 VM 路径变量 | 可写部署目录 |
 | 同步文件 | Runner 通过 SCP | Compose、`.env.example`、脚本 | 虚拟机部署目录 |
 | 部署 | 虚拟机 Shell | GHCR 凭据、标签、端口 | 重建后的 React 容器 |
@@ -39,6 +40,8 @@ on:
       - "src/react-spa/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/react-spa/**"
   workflow_dispatch:
@@ -53,6 +56,11 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ghcr-${{ github.repository }}-react-spa
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.deployment-tag.outputs.value }}
     defaults:
       run:
         working-directory: src/react-spa
@@ -60,6 +68,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Cleanup current branch image
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          delete-tags: ${{ github.ref_name }}
+          dry-run: false
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.30.1
@@ -85,9 +99,16 @@ jobs:
         with:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
           tags: |
-            type=sha,format=long,prefix=
-            type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - name: Set deployment tag
+        id: deployment-tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -134,7 +155,7 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ github.sha }}
+          TAG: ${{ needs.test-and-build.outputs.tag }}
           REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
           REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
         with:
@@ -173,13 +194,14 @@ YAML 通过缩进表示层级，`key: value`表示配置项，`-`表示列表项
 | `if:` / `needs:` | 条件执行 / 等待前置作业 |
 | `id:` | 让后续步骤读取当前步骤输出 |
 
-双花括号是 GitHub表达式，不是 Bash变量。运行前，GitHub会把表达式替换为提交 SHA、事件类型、Secret或 Variable。`script: |`里的 `|`表示后续缩进行是一个多行 Shell脚本。
+双花括号是 GitHub表达式，不是 Bash变量。运行前，GitHub会把表达式替换为分支名、标签名、事件类型、Secret或 Variable。`script: |`里的 `|`表示后续缩进行是一个多行 Shell脚本。
 
 ### 1. 工作流名称和触发
 
 - `name: Deploy React SPA to VM with Docker`只控制 Actions页面显示名。
 - `on.pull_request.paths`只匹配 `src/react-spa/**`的 Pull Request。
-- `on.push.branches: [main]`只在推送到 `main`时考虑自动部署。
+- `on.push.branches: [main]`会构建并部署日常开发分支 `main`。
+- `on.push.tags: ['v*']`会为 `v` 前缀标签构建 SemVer 正式版本。
 - Push同样带路径过滤。
 - `workflow_dispatch`允许手动运行。
 
@@ -198,6 +220,8 @@ env:
 
 `contents: read`允许读取源码，`packages: write`允许写入 GHCR。`GHCR_REGISTRY`是整个工作流共享变量。
 
+分支构建开始前，`dataaxiom/ghcr-cleanup-action`只删除 `github.ref_name`对应的标签，即 `main`；它不会匹配 SemVer 标签，也不会删除仍被其他标签引用的底层包版本。需要在 GHCR Package Settings 中授予当前仓库包的 Admin 权限。正式的 `v*` 标签推送不会执行清理步骤。
+
 ## 构建与测试
 
 ### 3. `test-and-build`作业
@@ -213,6 +237,24 @@ test-and-build:
 - `test-and-build`是作业 ID，部署作业会引用它。
 - `runs-on`选择 GitHub托管的 Ubuntu Runner。
 - `defaults.run.working-directory`让这个作业的每个 `run`默认从 `src/react-spa`执行。
+- `concurrency.group`串行执行 React 的 GHCR 清理和推送操作。
+- `cancel-in-progress: false`允许正在运行的任务正常完成。
+- `outputs.tag`把部署标签传给后面的 `deploy`作业。
+
+```yaml
+concurrency:
+  group: ghcr-${{ github.repository }}-react-spa
+  cancel-in-progress: false
+outputs:
+  tag: ${{ steps.deployment-tag.outputs.value }}
+```
+
+- `concurrency:`开始并发控制设置。
+- `group:`在仓库内创建 React 专用队列名称。
+- `cancel-in-progress: false`保留正在运行的任务。
+- `outputs:`声明本作业可以提供给其他作业的结果。
+- `tag:`定义输出名称。
+- `steps.deployment-tag.outputs.value`读取已命名步骤生成的部署标签。
 
 ### 3.1 检出和计算仓库所有者
 
@@ -224,7 +266,28 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 
 表达式先变成仓库所有者；`tr`转小写；`>> "$GITHUB_ENV"`把结果暴露给后续步骤。
 
-### 3.2 安装工具
+### 3.2 清理当前分支镜像
+
+```yaml
+- name: Cleanup current branch image
+  if: github.event_name == 'push' && github.ref_type == 'branch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
+  with:
+    delete-tags: ${{ github.ref_name }}
+    dry-run: false
+```
+
+- `name:`给清理步骤设置可读名称。
+- `if:`只有分支推送事件才运行。
+- `github.event_name == 'push'`确认触发事件是推送。
+- `github.ref_type == 'branch'`排除正式 `v*`标签推送。
+- `uses:`调用 `dataaxiom/ghcr-cleanup-action@v1`。
+- `with:`传入清理 Action需要的参数。
+- `delete-tags:`读取 `github.ref_name`；本工作流中是 `main`。
+- `dry-run: false`执行真实删除。
+- SemVer标签不会被匹配；仍被其他标签引用的包版本不会删除。
+
+### 3.3 安装工具
 
 ```yaml
 - uses: pnpm/action-setup@v6.1.0
@@ -242,7 +305,7 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 - `cache: pnpm`缓存 pnpm依赖。
 - `cache-dependency-path`指定哪个锁文件决定缓存有效性。
 
-### 3.3 安装、检查和构建
+### 3.4 安装、检查和构建
 
 ```yaml
 - run: pnpm install --frozen-lockfile
@@ -254,7 +317,7 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 
 ## 镜像发布
 
-### 3.4 登录、生成标签和推送镜像
+### 3.5 登录、生成标签和推送镜像
 
 `docker/setup-buildx-action@v4.4.1`配置 BuildKit构建器。
 
@@ -267,9 +330,16 @@ uses: docker/login-action@v4.2.0
 
 `docker/metadata-action@v6.2.0`通过 `id: meta`生成标签输出：
 
-- `type=sha,format=long,prefix=`生成完整提交 SHA。
-- `type=sha,format=short,prefix=sha-`生成短标签。
-- `type=raw,value=latest,enable={{is_default_branch}}`只在默认分支生成 `latest`。
+```yaml
+tags: |
+  type=ref,event=branch
+  type=semver,pattern={{version}}
+```
+
+- `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把后面每一行缩进文本原样传给 `docker/metadata-action`。
+- `type=ref,event=branch`在分支事件中使用当前 Git引用。推送到 `main`时生成镜像标签 `main`。
+- `type=semver,pattern={{version}}`识别语义版本标签，并生成去掉前导 `v`的完整版本。`v1.2.3`会生成 `1.2.3`。
+- Pull Request不会发布镜像。这两条规则不会生成提交 SHA或 `latest`标签。
 
 ```yaml
 context: ./src/react-spa
@@ -286,6 +356,29 @@ cache-to: type=gha,mode=max
 - `push`在 Pull Request上为 `false`。
 - `tags`与 `labels`读取 `id: meta`的输出。
 - `cache-from`与 `cache-to`复用 GitHub Actions构建缓存。
+
+#### 设置部署标签
+
+```yaml
+- name: Set deployment tag
+  id: deployment-tag
+  run: |
+    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+    else
+      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+    fi
+```
+
+- `name:`给 Shell步骤设置可读名称。
+- `id: deployment-tag`命名步骤，供 `steps.deployment-tag.outputs.value`读取。
+- `run: |`执行多行 Bash代码块。
+- `GITHUB_REF_TYPE`在 `v*`推送时为 `tag`，分支推送时为 `branch`。
+- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]`判断是否由标签触发。
+- `${GITHUB_REF_NAME#v}`删除开头的 `v`。
+- `echo "value=..." >> "$GITHUB_OUTPUT"`写入输出键和值。
+- `else`分支原样写入分支名。
+- `fi`结束条件块。
 
 ## 虚拟机部署
 
@@ -338,12 +431,12 @@ env:
   GHCR_OWNER: ${{ github.repository_owner }}
   GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
   GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ github.sha }}
+  TAG: ${{ needs.test-and-build.outputs.tag }}
   REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
   REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
 ```
 
-仓库所有者、加密凭据、完整提交 SHA、宿主机端口和目录分别传入远端。
+仓库所有者、加密凭据、分支名或 SemVer 标签、宿主机端口和目录分别传入远端。
 
 ```bash
 set -euo pipefail

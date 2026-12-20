@@ -155,14 +155,14 @@ server {
 
 ```dotenv
 GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-commit-sha
+TAG=replace-with-main-or-semver-tag
 REACT_SPA_HTTP_PORT=30001
 ```
 
 每行值对应一个输入：
 
 - `GHCR_OWNER`：拥有 GHCR 镜像的 GitHub 用户或组织。
-- `TAG`：要部署的精确提交 SHA 镜像标签。
+- `TAG`：要部署的分支名或完整 SemVer 镜像标签。
 - `REACT_SPA_HTTP_PORT`：虚拟机宿主机端口，模板固定为 `30001`。
 
 真实值由工作流在运行时传入；`.env.example`只是安全的说明模板。
@@ -224,6 +224,6 @@ docker image prune -f
 1. `test-and-build`检查源码并构建镜像；Pull Request在验证后停止，推送分支可以继续发布。
 2. `deploy`创建虚拟机目录，通过 `strip_components: 4`只同步部署资源，传入运行值并调用 `deploy.sh`。
 
-Pull Request只校验源码，不发布或部署；推送到 `main` 与手动运行会执行完整流程。传给虚拟机的 `TAG` 是工作流上下文中的精确 GitHub 提交 SHA。
+Pull Request只校验源码，不发布或部署；推送到 `main`、推送 `v*` 标签及手动运行都会执行完整流程。传给虚拟机的 `TAG` 是当前分支名，或去掉 `v` 前缀后的 SemVer。
 
 继续阅读[流水线讲解](./pipeline)，可查看完整工作流源码并按自上而下顺序理解每一步。

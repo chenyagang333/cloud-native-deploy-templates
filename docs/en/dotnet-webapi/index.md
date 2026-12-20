@@ -48,7 +48,7 @@ Key files:
 - `Dockerfile`: compile and publish the application into a runtime image.
 - `docker-compose.yml`: start the API and Nginx containers.
 - `nginx.conf`: reverse-proxy HTTP traffic and forwarded headers.
-- `deploy.sh`: log in to GHCR, pull the commit-SHA image, and recreate containers.
+- `deploy.sh`: log in to GHCR, pull the branch or SemVer image, and recreate containers.
 - `.env.example`: documents runtime Compose values.
 
 ## Runtime architecture

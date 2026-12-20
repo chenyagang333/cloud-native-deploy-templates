@@ -10,7 +10,8 @@
 推送或手动运行
   -> 还原并构建 API
   -> 构建 API 镜像
-  -> 以提交 SHA 标签发布到 GHCR
+  -> 先清理当前分支标签对应的旧镜像
+  -> 发布分支名或 SemVer 标签到 GHCR
   -> SSH 准备虚拟机
   -> SCP 同步部署文件
   -> 运行 deploy.sh
@@ -22,7 +23,7 @@
 | 阶段 | 运行位置 | 输入 | 输出 |
 |---|---|---|---|
 | 校验 | GitHub Runner | `Api.csproj` | 成功的 Release 构建 |
-| 发布 | GitHub Runner | API Docker 构建上下文 | GHCR中的提交 SHA镜像 |
+| 发布 | GitHub Runner | API Docker 构建上下文 | 当前分支或 SemVer 镜像 |
 | 准备虚拟机 | Runner通过 SSH | VM路径变量 | 部署目录 |
 | 同步 | Runner通过 SCP | Compose、Nginx、环境示例、脚本 | 虚拟机运行文件 |
 | 部署 | 虚拟机 Shell | GHCR参数、标签、端口 | API 与 Nginx 容器 |
@@ -38,6 +39,8 @@ on:
       - "src/dotnet-webapi/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/dotnet-webapi/**"
   workflow_dispatch:
@@ -52,10 +55,21 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ghcr-${{ github.repository }}-dotnet-webapi
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.deployment-tag.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Cleanup current branch image
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          delete-tags: ${{ github.ref_name }}
+          dry-run: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
@@ -75,9 +89,16 @@ jobs:
         with:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
-            type=sha,format=long,prefix=
-            type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - name: Set deployment tag
+        id: deployment-tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -124,7 +145,7 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ github.sha }}
+          TAG: ${{ needs.test-and-build.outputs.tag }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
@@ -164,7 +185,7 @@ jobs:
 | `needs:` | 当前作业必须等待哪些作业成功 |
 | `id:` | 给步骤命名，以便其他步骤读取它的输出 |
 
-工作流中的双花括号是 GitHub 表达式。它会在运行前展开，例如 `github.sha`会变成本次提交的完整 SHA，`secrets.VM_HOST`会变成仓库保存的虚拟机地址。不要把它理解成普通 Bash 变量。
+工作流中的双花括号是 GitHub 表达式。它会在运行前展开，例如 `github.ref_name`会变成当前分支名或标签名，`secrets.VM_HOST`会变成仓库保存的虚拟机地址。不要把它理解成普通 Bash 变量。
 
 `script: |`里的 `|`是 YAML 多行字符串标记。它把后面的每一行作为一个完整 Shell 脚本传给 SSH Action。
 
@@ -183,6 +204,8 @@ on:
       - "src/dotnet-webapi/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/dotnet-webapi/**"
   workflow_dispatch:
@@ -190,7 +213,8 @@ on:
 
 - `pull_request`表示 Pull Request事件。
 - `paths`是过滤器。只有改动匹配 `src/dotnet-webapi/**`的 Pull Request才运行。
-- `push`表示推送事件；`branches: [main]`进一步限制为推送到 `main`。
+- `push`表示推送事件；`branches: [main]`允许日常开发分支 `main` 构建。
+- `push.tags: ['v*']`允许推送 `v` 前缀的 SemVer 标签触发正式版本构建。
 - Push同样带 `paths`，因此无关源码推送不会触发部署。
 - `workflow_dispatch`没有参数，表示可以在 GitHub Actions 页面手动运行。
 
@@ -214,6 +238,8 @@ env:
 
 顶层 `env`对整个工作流生效。后面的登录和镜像地址都通过 `env.GHCR_REGISTRY`读取 `ghcr.io`。
 
+分支构建开始前，`dataaxiom/ghcr-cleanup-action`只删除 `github.ref_name`对应的标签，即 `main`，不会匹配 SemVer 标签；如果底层镜像版本仍被其他标签引用，清理操作不会删除该版本。需要在 GHCR Package Settings 中授予当前仓库包的 Admin 权限。正式的 `v*` 标签推送不会执行清理步骤。
+
 ## 3. `test-and-build` 作业
 
 ```yaml
@@ -227,6 +253,24 @@ jobs:
 - `test-and-build`是本项目为这个作业起的 ID，后面的 `needs: test-and-build`会引用它。
 - `runs-on: ubuntu-latest`表示这个作业在 GitHub 提供的 Ubuntu Runner上运行。
 - `steps`中的步骤按从上到下顺序执行。
+- `concurrency.group`给这个应用分配一个单独的 GHCR 构建队列，避免多个运行同时清理和推送同一组标签。
+- `cancel-in-progress: false`表示新运行到来时不取消正在执行的运行，而是等待它完成。
+- `outputs.tag`把 `steps.deployment-tag.outputs.value`暴露给后面的 `deploy`作业。
+
+```yaml
+concurrency:
+  group: ghcr-${{ github.repository }}-dotnet-webapi
+  cancel-in-progress: false
+outputs:
+  tag: ${{ steps.deployment-tag.outputs.value }}
+```
+
+- `concurrency:`开始并发控制配置。
+- `group:`用仓库名和应用名组成唯一队列名称。
+- `cancel-in-progress: false`表示保留正在运行的任务，不会因为新任务到来而中断。
+- `outputs:`声明本作业可以提供给其他作业的结果。
+- `tag:`定义暴露给外部的输出名称。
+- `steps.deployment-tag.outputs.value`读取 ID为 `deployment-tag`的步骤写出的值。
 
 ### 3.1 检出源码
 
@@ -249,7 +293,28 @@ jobs:
 - `tr`把所有者名称转成小写，因为 GHCR 镜像仓库名要求小写。
 - `>> "$GITHUB_ENV"`把 `GHCR_OWNER=...`写入当前作业后续步骤可读取的环境。
 
-### 3.3 安装 .NET
+### 3.3 清理当前分支镜像
+
+```yaml
+- name: Cleanup current branch image
+  if: github.event_name == 'push' && github.ref_type == 'branch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
+  with:
+    delete-tags: ${{ github.ref_name }}
+    dry-run: false
+```
+
+- `name:`给清理步骤设置可读名称。
+- `if:`只有当前事件是分支推送时才运行该步骤。
+- `github.event_name == 'push'`确认工作流由推送事件启动。
+- `github.ref_type == 'branch'`排除 `v1.2.3`等标签推送。
+- `uses:`调用已发布的 GHCR 清理 Action，`@v1`固定主版本。
+- `with:`向清理 Action传入输入参数。
+- `delete-tags:`把 `github.ref_name`作为要删除的标签名；本工作流中它是 `main`。
+- `dry-run: false`执行真实删除，而不是只预览匹配结果。
+- 正式 SemVer 标签不会进入匹配范围；仍被其他标签引用的包版本不会被删除。
+
+### 3.4 安装 .NET
 
 ```yaml
 - uses: actions/setup-dotnet@v6
@@ -259,7 +324,7 @@ jobs:
 
 `with`把输入传给 `actions/setup-dotnet`。这里要求安装 .NET 10 的最新可用补丁版本。
 
-### 3.4 恢复并编译 API
+### 3.5 恢复并编译 API
 
 ```yaml
 - run: dotnet restore src/dotnet-webapi/Api/Api.csproj
@@ -268,7 +333,7 @@ jobs:
 
 第一行读取 `Api.csproj`并下载 NuGet 依赖。第二行用 Release配置编译；`--no-restore`表示不重复还原依赖，降低时间并保证先执行的 restore 不能被跳过。
 
-### 3.5 准备 Docker Buildx
+### 3.6 准备 Docker Buildx
 
 ```yaml
 - uses: docker/setup-buildx-action@v4.4.1
@@ -276,7 +341,7 @@ jobs:
 
 它在 Runner上配置支持 BuildKit 的 Docker 构建器，后面的镜像构建步骤依赖它。
 
-### 3.6 非 Pull Request 登录 GHCR
+### 3.7 非 Pull Request 登录 GHCR
 
 ```yaml
 - name: Login to GHCR
@@ -293,7 +358,7 @@ jobs:
 - `username`是当前触发用户。
 - `password`使用 GitHub 自动提供的临时令牌，不需要把令牌写入仓库。
 
-### 3.7 生成镜像标签
+### 3.8 生成镜像标签
 
 ```yaml
 - name: Generate image metadata
@@ -305,17 +370,39 @@ jobs:
 
 ```yaml
 tags: |
-  type=sha,format=long,prefix=
-  type=sha,format=short,prefix=sha-
-  type=raw,value=latest,enable={{is_default_branch}}
+  type=ref,event=branch
+  type=semver,pattern={{version}}
 ```
 
-- 完整 SHA是唯一、不可变的部署标签。
-- 短 `sha-`标签方便人工查看。
-- `latest`只在默认分支生成。
-- 三个标签都属于同一次镜像构建结果。
+- `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把下面缩进的每一行按原文保留；每一行都会作为一个标签生成规则传给 `docker/metadata-action`。
+- `type=ref,event=branch`是第一条规则。`type=ref`使用 GitHub 当前引用，`event=branch`只在分支事件下启用它。推送到 `main`时会生成镜像标签 `main`。
+- `type=semver,pattern={{version}}`是第二条规则。`type=semver`识别语义版本标签，`pattern={{version}}`生成去掉前导 `v`的完整规范版本。`v1.2.3`标签因此生成 `1.2.3`。
+- Pull Request不会发布镜像；分支构建维护 `main`，正式标签构建只维护对应的 SemVer标签。
 
-### 3.8 构建并发布镜像
+#### 3.8.1 设置部署标签
+
+```yaml
+- name: Set deployment tag
+  id: deployment-tag
+  run: |
+    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+    else
+      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+    fi
+```
+
+- `name:`给 Shell步骤设置可读名称。
+- `id: deployment-tag`命名步骤，后续作业可读取 `steps.deployment-tag.outputs.value`。
+- `run: |`表示执行缩进后的多行 Bash代码块。
+- `GITHUB_REF_TYPE`在 `v*`推送时为 `tag`，在分支推送时为 `branch`。
+- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]`判断当前是否由标签触发。
+- `${GITHUB_REF_NAME#v}`删除 `v1.2.3`中开头的 `v`。
+- `echo "value=..." >> "$GITHUB_OUTPUT"`按 key/value格式写入步骤输出。
+- `else`分支会原样写入分支名，例如 `main`。
+- `fi`结束 Bash `if`块。
+
+### 3.9 构建并发布镜像
 
 ```yaml
 - name: Build and push
@@ -384,14 +471,14 @@ env:
   GHCR_OWNER: ${{ github.repository_owner }}
   GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
   GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ github.sha }}
+  TAG: ${{ needs.test-and-build.outputs.tag }}
   DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
   DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
 ```
 
 - `github.repository_owner`决定镜像所有者。
 - GHCR用户名和令牌来自加密 Secrets。
-- `github.sha`让部署使用当前完整提交。
+- `test-and-build.outputs.tag`让部署使用当前分支名或正式 SemVer。
 - `|| '30000'`表示变量为空时使用模板固定端口。
 - 部署目录来自普通 Variable。
 

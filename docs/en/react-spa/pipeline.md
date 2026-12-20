@@ -13,7 +13,8 @@ Push or manual run
   -> lint
   -> build
   -> build image from Dockerfile
-  -> publish commit-SHA tag to GHCR
+  -> clean only the current branch tag
+  -> publish branch or SemVer tag to GHCR
   -> SSH prepare VM
   -> SCP deployment files
   -> run deploy.sh
@@ -23,7 +24,7 @@ Push or manual run
 | Stage | Runs on | Input | Output |
 |---|---|---|---|
 | Validate source | GitHub runner | `src/react-spa` | lockfile, lint, and build result |
-| Build image | GitHub runner | React build context + Dockerfile | GHCR image tagged with the commit SHA |
+| Build image | GitHub runner | React build context + Dockerfile | GHCR image tagged with the branch or SemVer |
 | Prepare VM | GitHub runner via SSH | secrets and VM path variable | writable deployment directory |
 | Sync files | GitHub runner via SCP | `docker-compose.yml`, `.env.example`, `deploy.sh` | deployment directory on the VM |
 | Deploy | VM shell | GHCR credentials, tag, host port | recreated React container |
@@ -39,6 +40,8 @@ on:
       - "src/react-spa/**"
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths:
       - "src/react-spa/**"
   workflow_dispatch:
@@ -53,6 +56,11 @@ env:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ghcr-${{ github.repository }}-react-spa
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.deployment-tag.outputs.value }}
     defaults:
       run:
         working-directory: src/react-spa
@@ -60,6 +68,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Cleanup current branch image
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          delete-tags: ${{ github.ref_name }}
+          dry-run: false
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.30.1
@@ -85,9 +99,16 @@ jobs:
         with:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
           tags: |
-            type=sha,format=long,prefix=
-            type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - name: Set deployment tag
+        id: deployment-tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -134,7 +155,7 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ github.sha }}
+          TAG: ${{ needs.test-and-build.outputs.tag }}
           REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
           REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
         with:
@@ -173,13 +194,14 @@ YAML uses indentation for hierarchy, `key: value` for settings, and `-` for list
 | `if:` / `needs:` | Conditional execution / prerequisite job |
 | `id:` | Exposes a step's outputs to later steps |
 
-Double braces are GitHub expressions, not Bash variables. They are replaced before execution by values such as a commit SHA, event type, Secret, or Variable. The `|` in `script: |` marks a multiline shell script.
+Double braces are GitHub expressions, not Bash variables. They are replaced before execution by values such as a branch name, tag name, event type, Secret, or Variable. The `|` in `script: |` marks a multiline shell script.
 
 ### 1. Workflow name and triggers
 
 - `name: Deploy React SPA to VM with Docker` controls the displayed workflow name.
 - `on.pull_request.paths` matches pull requests that change `src/react-spa/**`.
-- `on.push.branches: [main]` considers automatic deployment only for pushes to `main`.
+- `on.push.branches: [main]` builds and deploys pushes to `main`.
+- `on.push.tags: ['v*']` builds SemVer releases from `v`-prefixed tags.
 - The push event uses the same path filter.
 - `workflow_dispatch` exposes a manual **Run workflow** action.
 
@@ -198,6 +220,8 @@ env:
 
 `contents: read` allows source checkout. `packages: write` permits GHCR publication. `GHCR_REGISTRY` is shared by the entire workflow.
 
+Before a branch build, `dataaxiom/ghcr-cleanup-action` deletes only `github.ref_name`, which is `main`. It does not match SemVer names or remove package versions still referenced by another tag. The package must grant this repository package Admin access in GHCR Package Settings. Formal `v*` pushes run no cleanup step.
+
 ## Build and test
 
 ### 3. The `test-and-build` job
@@ -213,6 +237,24 @@ test-and-build:
 - `test-and-build` is the job ID referenced by the deployment job.
 - `runs-on` selects a GitHub-hosted Ubuntu runner.
 - `defaults.run.working-directory` makes every `run` step start in `src/react-spa`.
+- `concurrency.group` serializes React GHCR cleanup and push operations.
+- `cancel-in-progress: false` allows an active run to finish.
+- `outputs.tag` passes the deployment tag to the later `deploy` job.
+
+```yaml
+concurrency:
+  group: ghcr-${{ github.repository }}-react-spa
+  cancel-in-progress: false
+outputs:
+  tag: ${{ steps.deployment-tag.outputs.value }}
+```
+
+- `concurrency:` starts serialized execution settings.
+- `group:` creates a React-specific queue name in the repository.
+- `cancel-in-progress: false` keeps the current run running.
+- `outputs:` declares a value that the next job can consume.
+- `tag:` names the exposed output.
+- `steps.deployment-tag.outputs.value` reads the deployment tag generated by the named step.
 
 ### 3.1 Checkout and GHCR owner
 
@@ -224,7 +266,28 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 
 GitHub expands the owner, `tr` lowercases it, and `$GITHUB_ENV` exposes the result to later steps.
 
-### 3.2 Install tools
+### 3.2 Cleanup the current branch image
+
+```yaml
+- name: Cleanup current branch image
+  if: github.event_name == 'push' && github.ref_type == 'branch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
+  with:
+    delete-tags: ${{ github.ref_name }}
+    dry-run: false
+```
+
+- `name:` gives the cleanup step a readable title.
+- `if:` runs only for branch push events.
+- `github.event_name == 'push'` confirms the trigger is a push.
+- `github.ref_type == 'branch'` excludes formal `v*` tag pushes.
+- `uses:` runs `dataaxiom/ghcr-cleanup-action` at major version `v1`.
+- `with:` supplies cleanup inputs.
+- `delete-tags:` receives `github.ref_name`, which is `main`.
+- `dry-run: false` performs real deletion.
+- SemVer tags are not selected, and a package version remains if another tag references it.
+
+### 3.3 Install tools
 
 ```yaml
 - uses: pnpm/action-setup@v6.1.0
@@ -239,7 +302,7 @@ GitHub expands the owner, `tr` lowercases it, and `$GITHUB_ENV` exposes the resu
 
 The first Action installs pinned pnpm. The second installs pinned Node and configures dependency caching around the React lockfile.
 
-### 3.3 Install, lint, and build
+### 3.4 Install, lint, and build
 
 ```yaml
 - run: pnpm install --frozen-lockfile
@@ -251,7 +314,7 @@ Frozen install prevents undeclared lockfile changes. Lint checks source rules. B
 
 ## Image publishing
 
-### 3.4 Log in and publish the image
+### 3.5 Log in and publish the image
 
 `docker/setup-buildx-action@v4.4.1` configures a BuildKit builder.
 
@@ -264,9 +327,16 @@ The condition prevents pull requests from logging in or publishing.
 
 `docker/metadata-action@v6.2.0` uses `id: meta` to generate:
 
-- the full commit SHA through `type=sha,format=long,prefix=`;
-- a readable short tag through `type=sha,format=short,prefix=sha-`;
-- `latest` only on the default branch.
+```yaml
+tags: |
+  type=ref,event=branch
+  type=semver,pattern={{version}}
+```
+
+- `tags: |` declares a multiline value named `tags`. The `|` tells YAML to pass every following indented line as literal text to `docker/metadata-action`.
+- `type=ref,event=branch` uses the current Git ref for branch events. A push to `main` generates the image tag `main`.
+- `type=semver,pattern={{version}}` recognizes a semantic-version tag and emits the full version without the leading `v`. A `v1.2.3` tag generates `1.2.3`.
+- Pull requests do not publish. Neither rule generates commit-SHA or `latest` tags.
 
 ```yaml
 context: ./src/react-spa
@@ -283,6 +353,29 @@ cache-to: type=gha,mode=max
 - Pull requests leave `push` false.
 - `tags` and `labels` read the `meta` step outputs.
 - Build cache is reused through `cache-from` and `cache-to`.
+
+#### Set the deployment tag
+
+```yaml
+- name: Set deployment tag
+  id: deployment-tag
+  run: |
+    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+    else
+      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+    fi
+```
+
+- `name:` gives the shell step a readable title.
+- `id: deployment-tag` names the step for `steps.deployment-tag.outputs.value`.
+- `run: |` executes the Bash block.
+- `GITHUB_REF_TYPE` is `tag` for `v*` pushes and `branch` for branch pushes.
+- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]` checks for a tag event.
+- `${GITHUB_REF_NAME#v}` removes the leading `v`.
+- `echo "value=..." >> "$GITHUB_OUTPUT"` writes the output key and value.
+- The `else` branch writes the unchanged branch name.
+- `fi` closes the conditional block.
 
 ## Deployment
 
@@ -335,7 +428,7 @@ env:
   GHCR_OWNER: ${{ github.repository_owner }}
   GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
   GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ github.sha }}
+  TAG: ${{ needs.test-and-build.outputs.tag }}
   REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
   REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
 ```

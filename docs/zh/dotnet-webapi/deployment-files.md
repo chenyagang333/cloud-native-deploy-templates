@@ -179,14 +179,14 @@ server {
 
 ```dotenv
 GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-commit-sha
+TAG=replace-with-main-or-semver-tag
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
 每个值只负责一件事：
 
 - `GHCR_OWNER`：拥有 API 镜像的 GitHub 用户或组织。
-- `TAG`：精确的提交 SHA 镜像标签。
+- `TAG`：当前分支名或完整 SemVer 镜像标签。
 - `DOTNET_WEBAPI_HTTP_PORT`：公开虚拟机端口，模板固定为 `30000`。
 
 真实值由工作流传入；这个文件只是安全的说明模板。
@@ -244,6 +244,6 @@ docker image prune -f
 
 **解决的问题：**每次符合条件的变更都应使用完全相同的构建、发布、同步与部署顺序。
 
-`.github/workflows/dotnet-webapi-vm-docker.yml`包含 `test-and-build`和 `deploy`两个作业：恢复并构建 `Api.csproj`，发布提交 SHA 镜像，准备虚拟机，通过 `strip_components: 5`只同步部署资源，并运行 `deploy.sh`。
+`.github/workflows/dotnet-webapi-vm-docker.yml`包含 `test-and-build`和 `deploy`两个作业：恢复并构建 `Api.csproj`，发布分支或 SemVer 镜像前只清理当前分支标签，准备虚拟机，通过 `strip_components: 5`只同步部署资源，并运行 `deploy.sh`。
 
 继续阅读[流水线讲解](./pipeline)，可查看完整工作流源码并按自上而下顺序理解执行过程。

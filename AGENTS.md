@@ -1,5 +1,16 @@
 # Repository Instructions
 
+## AI Documentation Constraint
+
+- This rule applies to every future repository change that modifies, creates, or restructures specified code.
+- Whenever code is changed, synchronize the matching English and Chinese documentation in the same work item.
+- For any specified code block, explain every line in beginner-friendly language. Do not replace real code lines with vague summaries such as "set parameters", "handle deployment", or "run the script".
+- For multiline YAML/code blocks, explain the block marker and every inner line: for example, explain `tags: |` as a multiline literal value and explain each `type=` rule separately, including its input, effect, and generated output.
+- Explain purpose, inputs, outputs, conditions, side effects, and how the line connects to the next line or file. For naturally cohesive blocks, explain every meaningful line or small block explicitly.
+- Do not present only a workflow overview. Include the complete source or configuration, then follow it with a top-to-bottom line-by-line or block-by-block explanation.
+- This rule covers GitHub Actions YAML, Dockerfiles, Compose files, shell scripts, environment examples, and related configuration or documentation snippets.
+- The user-facing documentation must not leave the reader needing to infer what any specified line does.
+
 ## Scope
 
 - Treat this file as the repository-specific authority for repository layout and naming.
@@ -43,7 +54,7 @@
 - The documentation footer resource list must contain only `Learn`; GitHub remains in the header social links.
 - Add English and Chinese documentation pages for every template: overview, pipeline guide, and configuration guide. Merge README content into the overview page; do not create separate README pages or Markdown under `deploy/` directories.
 - Template overview pages must use the same learning modules: project files, what the template solves, project structure, runtime architecture, host/container/port names, and deployable files.
-- Template pipelines must add a dedicated pipeline guide between the overview and configuration pages. It must teach GitHub Actions YAML syntax before the workflow walkthrough, including `on`, `jobs`, `runs-on`, `steps`, `uses`, `run`, `with`, `env`, `secrets`, `vars`, `github`, `if`, `needs`, and multiline `script: |` blocks. Then it must explain the workflow YAML and deployment script from top to bottom in beginner-friendly language, connecting each real configuration value to its purpose.
+- Template pipelines must add a dedicated pipeline guide between the overview and configuration pages. It must teach GitHub Actions YAML syntax before the workflow walkthrough, including `on`, `jobs`, `runs-on`, `steps`, `uses`, `run`, `with`, `env`, `secrets`, `vars`, `github`, `if`, `needs`, and multiline `script: |` blocks. Then it must explain the workflow YAML and deployment script from top to bottom in beginner-friendly language, connecting each real configuration value to its purpose. Every specified line must be explained explicitly for beginners; cohesive blocks may be explained line by line or by named small block.
 - Every deployment template must add an English and Chinese deployment-files guide beside its pipeline/configuration guides. Teach beginners in this order: execution map, image construction, runtime composition, proxy behavior, runtime variables, VM update script, and GitHub Actions orchestration. For every file, show the complete source, state the problem it solves, explain meaningful lines or cohesive blocks, and describe how it connects to the next file. Keep this as the reusable tutorial structure for future templates.
 - React deployment directories use `src/<application>/deploy/<target>/`; .NET deployment directories use `src/<application>/<Project>/deploy/<target>/`.
 - Prefer clear role-oriented names such as `catalog-service` or `billing-service` for business services. Avoid framework-only names when they obscure the service's responsibility.
@@ -64,7 +75,7 @@ Create one source directory at `src/<application>/` and place deployment assets 
 - Sync only the application deployment unit and set `strip_components` to the VM/Docker source path depth:
   - `src/<application>/deploy/<target>/`: 4 components
   - `src/<application>/<Project>/deploy/<target>/`: 5 components
-- Use immutable commit-SHA container tags and keep the `latest` tag optional.
+- Use one branch tag for the daily branch and immutable SemVer tags for formal releases; do not add commit-SHA or `latest` tags unless a template deliberately requires a separate compatibility contract.
 - Do not add a separate copy of the source tree for each deployment target.
 
 ## Adding a Deployment Target

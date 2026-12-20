@@ -155,14 +155,14 @@ server {
 
 ```dotenv
 GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-commit-sha
+TAG=replace-with-main-or-semver-tag
 REACT_SPA_HTTP_PORT=30001
 ```
 
 Each line corresponds to one input:
 
 - `GHCR_OWNER`: GitHub user or organization that owns the GHCR image.
-- `TAG`: the exact commit-SHA image tag to deploy.
+- `TAG`: the branch name or complete SemVer image tag to deploy.
 - `REACT_SPA_HTTP_PORT`: the VM host port, fixed at `30001` by the template.
 
 The workflow supplies real values at runtime; `.env.example` is a safe documentation template.
@@ -224,6 +224,6 @@ The workflow in `.github/workflows/react-spa-vm-docker.yml` has two jobs:
 1. `test-and-build` checks the source and builds the image. Pull requests stop after validation; pushes may publish.
 2. `deploy` prepares the VM, copies only the deployment unit with `strip_components: 4`, exports runtime values, and calls `deploy.sh`.
 
-Pull requests validate the source but do not publish or deploy. Pushes to `main` and manual dispatch run both jobs. The `TAG` passed to the VM is the exact GitHub commit SHA from the workflow context.
+Pull requests validate the source but do not publish or deploy. Pushes to `main`, `v*` tag pushes, and manual dispatch run both jobs. The `TAG` passed to the VM is the current branch name or the SemVer without the `v` prefix.
 
 Continue with the [Pipeline Guide](./pipeline) for the complete workflow source and its top-to-bottom execution explanation.
