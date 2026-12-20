@@ -15,6 +15,7 @@ TAG=${TAG}
 REACT_SPA_HTTP_PORT=${REACT_SPA_HTTP_PORT}
 EOF
 
+docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true
 docker compose pull
 docker compose up -d --remove-orphans --force-recreate
 docker image prune -f

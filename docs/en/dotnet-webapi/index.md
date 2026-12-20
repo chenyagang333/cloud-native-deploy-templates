@@ -32,10 +32,10 @@ src/dotnet-webapi/
     ├── Api.csproj
     ├── Program.cs
     ├── Controllers/
-    ├── Dockerfile
     ├── .dockerignore
     └── deploy/
         └── vm-docker/
+            ├── Dockerfile
             ├── docker-compose.yml
             ├── nginx.conf
             ├── deploy.sh
@@ -74,6 +74,7 @@ Nginx container
 
 **Docker network:** `cloud-native-deploy-templates-dotnet-webapi-network`
 
+- [Deployment Files Guide](./deployment-files)
 - [Configuration Guide](./configuration)
 
 <a id="deployment-files"></a>

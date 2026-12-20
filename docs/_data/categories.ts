@@ -35,6 +35,8 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
           link: '/dotnet-webapi/',
           pages: [
             { title: 'Overview', link: '/dotnet-webapi/' },
+            { title: 'Deployment Files', link: '/dotnet-webapi/deployment-files' },
+            { title: 'Pipeline Guide', link: '/dotnet-webapi/pipeline' },
             { title: 'Configuration Guide', link: '/dotnet-webapi/configuration' },
           ],
         },
@@ -56,6 +58,8 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
           link: '/react-spa/',
           pages: [
             { title: 'Overview', link: '/react-spa/' },
+            { title: 'Deployment Files', link: '/react-spa/deployment-files' },
+            { title: 'Pipeline Guide', link: '/react-spa/pipeline' },
             { title: 'Configuration Guide', link: '/react-spa/configuration' },
           ],
         },
@@ -79,6 +83,8 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
           link: '/zh/dotnet-webapi/',
           pages: [
             { title: '模板概览', link: '/zh/dotnet-webapi/' },
+            { title: '部署文件讲解', link: '/zh/dotnet-webapi/deployment-files' },
+            { title: '流水线讲解', link: '/zh/dotnet-webapi/pipeline' },
             { title: '配置指南', link: '/zh/dotnet-webapi/configuration' },
           ],
         },
@@ -100,6 +106,8 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
           link: '/zh/react-spa/',
           pages: [
             { title: '模板概览', link: '/zh/react-spa/' },
+            { title: '部署文件讲解', link: '/zh/react-spa/deployment-files' },
+            { title: '流水线讲解', link: '/zh/react-spa/pipeline' },
             { title: '配置指南', link: '/zh/react-spa/configuration' },
           ],
         },

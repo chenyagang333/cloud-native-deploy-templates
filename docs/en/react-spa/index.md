@@ -32,10 +32,10 @@ src/react-spa/
 ├── vite.config.ts
 ├── index.html
 ├── src/
-├── Dockerfile
 ├── .dockerignore
 └── deploy/
     └── vm-docker/
+        ├── Dockerfile
         ├── docker-compose.yml
         ├── nginx.conf
         ├── deploy.sh
@@ -81,4 +81,6 @@ React SPA Nginx container
 - GitHub Actions workflow
 
 
+- [Deployment Files Guide](./deployment-files)
+- [Pipeline Guide](./pipeline)
 - [Configuration Guide](./configuration)

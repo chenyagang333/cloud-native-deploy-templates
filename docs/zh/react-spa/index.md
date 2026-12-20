@@ -32,10 +32,10 @@ src/react-spa/
 ├── vite.config.ts
 ├── index.html
 ├── src/
-├── Dockerfile
 ├── .dockerignore
 └── deploy/
     └── vm-docker/
+        ├── Dockerfile
         ├── docker-compose.yml
         ├── nginx.conf
         ├── deploy.sh
@@ -83,4 +83,6 @@ React SPA Nginx 容器
 - GitHub Actions：执行 lint、构建、发布和部署。
 
 
+- [部署文件讲解](./deployment-files)
+- [流水线讲解](./pipeline)
 - [配置指南](./configuration)
