@@ -39,6 +39,7 @@
 - Keep the documentation domain `cloud-native-deploy-templates.zzxwzj.com` and preserve the Learn-compatible VitePress logo identity.
 - Keep only `/logo.webp` in `docs/public/` until a custom domain is configured. Add `CNAME` only during custom-domain setup, and remove unrelated static assets.
 - Header navigation must include a `Templates` / `模板` dropdown. Add every future template to this dropdown and to `docs/_data/categories.ts`.
+- Keep README template discovery as a single documentation-site link; do not maintain a per-template list in README. When a template is added or removed, update the documentation index and template navigation automatically; README text and its link remain stable so future templates are discovered from the documentation site.
 - The documentation footer resource list must contain only `Learn`; GitHub remains in the header social links.
 - Add English and Chinese documentation pages for every template: overview, pipeline guide, and configuration guide. Merge README content into the overview page; do not create separate README pages or Markdown under `deploy/` directories.
 - Template overview pages must use the same learning modules: project files, what the template solves, project structure, runtime architecture, host/container/port names, and deployable files.
