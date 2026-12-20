@@ -70,8 +70,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Cleanup current branch image
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        continue-on-error: true
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
+          package: react-spa
           delete-tags: ${{ github.ref_name }}
           dry-run: false
       - uses: pnpm/action-setup@v6.1.0
@@ -271,18 +273,22 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 ```yaml
 - name: Cleanup current branch image
   if: github.event_name == 'push' && github.ref_type == 'branch'
+  continue-on-error: true
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
+    package: react-spa
     delete-tags: ${{ github.ref_name }}
     dry-run: false
 ```
 
 - `name:`给清理步骤设置可读名称。
-- `if:`只有分支推送事件才运行。
+- `if:`只有分支推送时才运行。
+- `continue-on-error: true`允许首次包不存在等清理错误不中断后续构建；错误会显示但不会使整条工作流失败。
 - `github.event_name == 'push'`确认触发事件是推送。
 - `github.ref_type == 'branch'`排除正式 `v*`标签推送。
 - `uses:`调用 `dataaxiom/ghcr-cleanup-action@v1`。
 - `with:`传入清理 Action需要的参数。
+- `package: react-spa`明确指定 GHCR包名，不再猜测仓库名。
 - `delete-tags:`读取 `github.ref_name`；本工作流中是 `main`。
 - `dry-run: false`执行真实删除。
 - SemVer标签不会被匹配；仍被其他标签引用的包版本不会删除。

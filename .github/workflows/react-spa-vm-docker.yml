@@ -36,8 +36,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Cleanup current branch image
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        # continue-on-error: true
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
+          package: react-spa
           delete-tags: ${{ github.ref_name }}
           dry-run: false
       - uses: pnpm/action-setup@v6.1.0

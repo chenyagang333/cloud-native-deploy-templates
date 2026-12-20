@@ -70,8 +70,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Cleanup current branch image
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        continue-on-error: true
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
+          package: react-spa
           delete-tags: ${{ github.ref_name }}
           dry-run: false
       - uses: pnpm/action-setup@v6.1.0
@@ -271,18 +273,22 @@ GitHub expands the owner, `tr` lowercases it, and `$GITHUB_ENV` exposes the resu
 ```yaml
 - name: Cleanup current branch image
   if: github.event_name == 'push' && github.ref_type == 'branch'
+  continue-on-error: true
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
+    package: react-spa
     delete-tags: ${{ github.ref_name }}
     dry-run: false
 ```
 
 - `name:` gives the cleanup step a readable title.
 - `if:` runs only for branch push events.
+- `continue-on-error: true` allows a first-run package-not-found error to be reported without stopping build and deployment.
 - `github.event_name == 'push'` confirms the trigger is a push.
 - `github.ref_type == 'branch'` excludes formal `v*` tag pushes.
 - `uses:` runs `dataaxiom/ghcr-cleanup-action` at major version `v1`.
 - `with:` supplies cleanup inputs.
+- `package: react-spa` explicitly identifies the GHCR package instead of guessing the repository name.
 - `delete-tags:` receives `github.ref_name`, which is `main`.
 - `dry-run: false` performs real deletion.
 - SemVer tags are not selected, and a package version remains if another tag references it.

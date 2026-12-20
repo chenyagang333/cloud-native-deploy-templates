@@ -66,8 +66,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Cleanup current branch image
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        continue-on-error: true
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
+          package: dotnet-webapi
           delete-tags: ${{ github.ref_name }}
           dry-run: false
       - uses: actions/setup-dotnet@v6
@@ -298,18 +300,22 @@ outputs:
 ```yaml
 - name: Cleanup current branch image
   if: github.event_name == 'push' && github.ref_type == 'branch'
+  continue-on-error: true
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
+    package: dotnet-webapi
     delete-tags: ${{ github.ref_name }}
     dry-run: false
 ```
 
 - `name:`给清理步骤设置可读名称。
-- `if:`只有当前事件是分支推送时才运行该步骤。
+- `if:`只有分支推送时才运行。
+- `continue-on-error: true`允许首次包不存在等清理错误只显示警告，不阻断后续构建和部署。
 - `github.event_name == 'push'`确认工作流由推送事件启动。
 - `github.ref_type == 'branch'`排除 `v1.2.3`等标签推送。
 - `uses:`调用已发布的 GHCR 清理 Action，`@v1`固定主版本。
 - `with:`向清理 Action传入输入参数。
+- `package: dotnet-webapi`明确指定要清理的 GHCR包名，避免 Action把仓库名误猜成包名。
 - `delete-tags:`把 `github.ref_name`作为要删除的标签名；本工作流中它是 `main`。
 - `dry-run: false`执行真实删除，而不是只预览匹配结果。
 - 正式 SemVer 标签不会进入匹配范围；仍被其他标签引用的包版本不会被删除。

@@ -66,8 +66,10 @@ jobs:
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Cleanup current branch image
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        continue-on-error: true
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
+          package: dotnet-webapi
           delete-tags: ${{ github.ref_name }}
           dry-run: false
       - uses: actions/setup-dotnet@v6
@@ -297,18 +299,22 @@ outputs:
 ```yaml
 - name: Cleanup current branch image
   if: github.event_name == 'push' && github.ref_type == 'branch'
+  continue-on-error: true
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
+    package: dotnet-webapi
     delete-tags: ${{ github.ref_name }}
     dry-run: false
 ```
 
 - `name:` gives the cleanup step a readable log title.
-- `if:` runs the step only for a push whose ref is a branch.
+- `if:` runs only for a branch push.
+- `continue-on-error: true` allows a package-not-found or cleanup error to be reported without stopping build and deployment.
 - `github.event_name == 'push'` verifies that the workflow was started by a branch/tag push.
 - `github.ref_type == 'branch'` excludes tag pushes such as `v1.2.3`.
 - `uses:` runs the published GHCR cleanup Action at major version `v1`.
 - `with:` supplies inputs to the cleanup Action.
+- `package: dotnet-webapi` explicitly tells the Action which GHCR package to clean; it prevents use of the repository name as a guessed package name.
 - `delete-tags:` receives `github.ref_name`, which is `main` for this workflow.
 - `dry-run: false` performs real deletion instead of only previewing matches.
 - Formal SemVer tags are not selected, and the package version remains if another tag still references it.
