@@ -12,7 +12,7 @@ const MAX_FILE_SIZE = 1024 * 1024; // 单文件 1MB 上限，超过跳过（防�
 // 始终跳过的目录
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', 'coverage', '.cache',
-  'bin', 'obj', '.vs', '.idea' // 常见的编译/IDE缓存目录
+  'bin', 'obj', '.vs', '.idea', 'docs' // 常见的编译/IDE缓存目录
 ]);
 
 // 始终跳过的文件名（按 basename 精确匹配）

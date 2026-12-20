@@ -1,3 +1,5 @@
+name: cloud-native-deploy-templates-react-spa
+
 services:
   web:
     image: ghcr.io/${GHCR_OWNER}/react-spa:${TAG}
