@@ -64,14 +64,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-      - name: Cleanup current branch image
-        if: github.event_name == 'push' && github.ref_type == 'branch'
-        continue-on-error: true
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          package: dotnet-webapi
-          delete-tags: ${{ github.ref_name }}
-          dry-run: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
@@ -79,7 +71,6 @@ jobs:
       - run: dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
       - uses: docker/setup-buildx-action@v4.4.1
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4.2.0
         with:
           registry: ${{ env.GHCR_REGISTRY }}
@@ -104,11 +95,18 @@ jobs:
         with:
           context: ./src/dotnet-webapi/Api
           file: ./src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Delete old untagged images
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: dotnet-webapi
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: true
 
   deploy:
     needs: test-and-build
@@ -234,7 +232,9 @@ env:
 
 顶层 `env`对整个工作流生效。后面的登录和镜像地址都通过 `env.GHCR_REGISTRY`读取 `ghcr.io`。
 
-分支构建开始前，`dataaxiom/ghcr-cleanup-action`只删除 `github.ref_name`对应的标签，即 `main`，不会匹配 SemVer 标签；如果底层镜像版本仍被其他标签引用，清理操作不会删除该版本。需要在 GHCR Package Settings 中授予当前仓库包的 Admin 权限。正式的 `v*` 标签推送不会执行清理步骤。
+推送新镜像后，工作流使用 GitHub 官方的 `actions/delete-package-versions@v5` 只清理 GHCR 中不再被任何 Tag 引用的旧镜像（Untagged 版本），保留所有有 Tag 的镜像（如 `main` 和正式 SemVer 版本）。
+
+> **注意**：如果使用多架构镜像或 BuildKit Attestation，删除所有 Untagged 版本可能误删仍被引用的子 Manifest。
 
 ## 3. `test-and-build` 作业
 
@@ -289,32 +289,7 @@ outputs:
 - `tr`把所有者名称转成小写，因为 GHCR 镜像仓库名要求小写。
 - `>> "$GITHUB_ENV"`把 `GHCR_OWNER=...`写入当前作业后续步骤可读取的环境。
 
-### 3.3 清理当前分支镜像
-
-```yaml
-- name: Cleanup current branch image
-  if: github.event_name == 'push' && github.ref_type == 'branch'
-  continue-on-error: true
-  uses: dataaxiom/ghcr-cleanup-action@v1
-  with:
-    package: dotnet-webapi
-    delete-tags: ${{ github.ref_name }}
-    dry-run: false
-```
-
-- `name:`给清理步骤设置可读名称。
-- `if:`只有分支推送时才运行。
-- `continue-on-error: true`允许首次包不存在等清理错误只显示警告，不阻断后续构建和部署。
-- `github.event_name == 'push'`确认工作流由推送事件启动。
-- `github.ref_type == 'branch'`排除 `v1.2.3`等标签推送。
-- `uses:`调用已发布的 GHCR 清理 Action，`@v1`固定主版本。
-- `with:`向清理 Action传入输入参数。
-- `package: dotnet-webapi`明确指定要清理的 GHCR包名，避免 Action把仓库名误猜成包名。
-- `delete-tags:`把 `github.ref_name`作为要删除的标签名；本工作流中它是 `main`。
-- `dry-run: false`执行真实删除，而不是只预览匹配结果。
-- 正式 SemVer 标签不会进入匹配范围；仍被其他标签引用的包版本不会被删除。
-
-### 3.4 安装 .NET
+### 3.3 安装 .NET
 
 ```yaml
 - uses: actions/setup-dotnet@v6
@@ -341,11 +316,10 @@ outputs:
 
 它在 Runner上配置支持 BuildKit 的 Docker 构建器，后面的镜像构建步骤依赖它。
 
-### 3.7 非 Pull Request 登录 GHCR
+### 3.6 登录 GHCR
 
 ```yaml
 - name: Login to GHCR
-  if: github.event_name != 'pull_request'
   uses: docker/login-action@v4.2.0
   with:
     registry: ${{ env.GHCR_REGISTRY }}
@@ -353,7 +327,6 @@ outputs:
     password: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-- `if`先判断事件；Pull Request不会执行登录。
 - `registry`从全局环境变量读取 `ghcr.io`。
 - `username`是当前触发用户。
 - `password`使用 GitHub 自动提供的临时令牌，不需要把令牌写入仓库。
@@ -376,7 +349,7 @@ tags: |
 
 - `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把下面缩进的每一行按原文保留；每一行都会作为一个标签生成规则传给 `docker/metadata-action`。
 - `type=ref,event=branch`是第一条规则。`type=ref`使用 GitHub 当前引用，`event=branch`只在分支事件下启用它。推送到 `main`时会生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
-- `type=semver,pattern={{version}}`是第二条规则。`type=semver`识别语义版本标签，`pattern={{version}}`生成去掉前导 `v`的完整规范版本。`v1.2.3`标签因此生成 `1.2.3`。
+- <span v-pre>`type=semver,pattern={{version}}`</span>是第二条规则。`type=semver`识别语义版本标签，<span v-pre>`pattern={{version}}`</span>生成去掉前导 `v`的完整规范版本。`v1.2.3`标签因此生成 `1.2.3`。
 - Pull Request不会发布镜像；分支构建维护 `main`，正式标签构建只维护对应的 SemVer标签。
 - 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/dotnet-webapi:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/dotnet-webapi:1.2.3`。
 - `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
@@ -395,7 +368,7 @@ tags: |
 
 - `name:`给 Shell步骤设置可读名称。
 - `id: deployment-image`命名步骤，后续作业可通过 `steps.deployment-image.outputs.value`读取它。
-- `env:`中的 `META_TAGS: ${{ steps.meta.outputs.tags }}`把 `metadata-action`生成的完整镜像地址列表（可能是一行或多行）安全地传入 Shell环境变量，避免直接把多行表达式拼进命令里。
+- `env:`中的 <span v-pre>`META_TAGS: ${{ steps.meta.outputs.tags }}`</span>把 `metadata-action`生成的完整镜像地址列表（可能是一行或多行）安全地传入 Shell环境变量，避免直接把多行表达式拼进命令里。
 - `run: |`表示执行缩进后的多行 Bash代码块。
 - `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"`取出第一行作为部署镜像地址：
   - `printf '%s\n' "${META_TAGS}"`按原样逐行输出 `META_TAGS`的内容。
@@ -411,7 +384,7 @@ tags: |
   with:
     context: ./src/dotnet-webapi/Api
     file: ./src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile
-    push: ${{ github.event_name != 'pull_request' }}
+    push: true
     tags: ${{ steps.meta.outputs.tags }}
     labels: ${{ steps.meta.outputs.labels }}
     cache-from: type=gha
@@ -420,9 +393,31 @@ tags: |
 
 - `context`是 Docker 能复制的项目根目录。
 - `file`明确选择项目部署目录里的 Dockerfile。
-- `push`在 Pull Request上为 `false`，只在其他事件推送。
+- `push: true`表示构建成功后推送镜像到 GHCR（包括 Pull Request 和 Push 事件）。
 - `tags`与 `labels`读取 `meta`步骤输出（`steps.meta.outputs.tags` 是多行完整镜像引用；`steps.meta.outputs.labels` 是多行 `key=value` 的 OCI 元数据标签）。
 - `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
+
+### 3.10 清理旧的无标签镜像
+
+```yaml
+- name: Delete old untagged images
+  uses: actions/delete-package-versions@v5
+  with:
+    package-name: dotnet-webapi
+    package-type: container
+    min-versions-to-keep: 0
+    delete-only-untagged-versions: true
+```
+
+顺序必须是**先推送新镜像，再清理旧镜像**。覆盖同一个 Tag 后，旧镜像不再有 Tag 引用，变成 Untagged，此时才能安全清理。由于清理在推送之后执行，包已经存在，因此不需要 `continue-on-error: true`。
+
+| 配置项 | 含义 |
+| --- | --- |
+| `uses: actions/delete-package-versions@v5` | GitHub 官方维护的 Package 版本删除 Action |
+| `package-name: dotnet-webapi` | 要清理的 GHCR 包名 |
+| `package-type: container` | 指定类型为 Docker 容器镜像 |
+| `min-versions-to-keep: 0` | 不额外强制保留旧版本（配合下一项只删 Untagged） |
+| `delete-only-untagged-versions: true` | **关键开关**：只删除没有任何 Tag 的旧镜像，保留所有带 Tag 的镜像 |
 
 ## 4. `deploy` 作业
 
@@ -537,6 +532,6 @@ docker image prune -f
 
 5. `docker image prune -f` 清理悬空镜像（`image prune` 删除未被使用的 `<none>` 镜像，`-f` 免确认直接执行）。
 
-> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/dotnet-webapi-release-image.yml` 独立触发，仅使用 `type=semver,pattern={{version}}` 构建并推送公开镜像到 GHCR，不执行清理和部署。
+> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/dotnet-webapi-release-image.yml` 独立触发，仅使用 <span v-pre>`type=semver,pattern={{version}}`</span> 构建并推送公开镜像到 GHCR，并在推送后清理 Untagged 旧镜像，不执行部署。
 
 Compose 顶层使用 `name: cloud-native-deploy-templates-dotnet-webapi`；固定容器名与网络名方便虚拟机运维，但不能替代 Compose 项目隔离。

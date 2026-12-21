@@ -68,14 +68,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-      - name: Cleanup current branch image
-        if: github.event_name == 'push' && github.ref_type == 'branch'
-        continue-on-error: true
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          package: react-spa
-          delete-tags: ${{ github.ref_name }}
-          dry-run: false
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.30.1
@@ -89,7 +81,6 @@ jobs:
       - run: pnpm run build
       - uses: docker/setup-buildx-action@v4.4.1
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4.2.0
         with:
           registry: ${{ env.GHCR_REGISTRY }}
@@ -114,11 +105,18 @@ jobs:
         with:
           context: ./src/react-spa
           file: ./src/react-spa/deploy/vm-docker/Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Delete old untagged images
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: react-spa
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: true
 
   deploy:
     needs: test-and-build
@@ -216,7 +214,9 @@ env:
 
 `contents: read` allows source checkout. `packages: write` permits GHCR publication. `GHCR_REGISTRY` is shared by the entire workflow.
 
-Before a branch build, `dataaxiom/ghcr-cleanup-action` deletes only `github.ref_name`, which is `main`. It does not match SemVer names or remove package versions still referenced by another tag. The package must grant this repository package Admin access in GHCR Package Settings. Formal `v*` pushes run no cleanup step.
+After pushing the new image, the workflow uses GitHub's official `actions/delete-package-versions@v5` to delete only old **untagged** GHCR versions while keeping all tagged images (such as `main` and formal SemVer releases).
+
+> **Note:** With multi-architecture images or BuildKit attestations, deleting all untagged versions may remove referenced child manifests.
 
 ## Build and test
 
@@ -262,32 +262,7 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 
 GitHub expands the owner, `tr` lowercases it, and `$GITHUB_ENV` exposes the result to later steps.
 
-### 3.2 Cleanup the current branch image
-
-```yaml
-- name: Cleanup current branch image
-  if: github.event_name == 'push' && github.ref_type == 'branch'
-  continue-on-error: true
-  uses: dataaxiom/ghcr-cleanup-action@v1
-  with:
-    package: react-spa
-    delete-tags: ${{ github.ref_name }}
-    dry-run: false
-```
-
-- `name:` gives the cleanup step a readable title.
-- `if:` runs only for branch push events.
-- `continue-on-error: true` allows a first-run package-not-found error to be reported without stopping build and deployment.
-- `github.event_name == 'push'` confirms the trigger is a push.
-- `github.ref_type == 'branch'` excludes formal `v*` tag pushes.
-- `uses:` runs `dataaxiom/ghcr-cleanup-action` at major version `v1`.
-- `with:` supplies cleanup inputs.
-- `package: react-spa` explicitly identifies the GHCR package instead of guessing the repository name.
-- `delete-tags:` receives `github.ref_name`, which is `main`.
-- `dry-run: false` performs real deletion.
-- SemVer tags are not selected, and a package version remains if another tag references it.
-
-### 3.3 Install tools
+### 3.2 Install tools
 
 ```yaml
 - uses: pnpm/action-setup@v6.1.0
@@ -319,11 +294,8 @@ Frozen install prevents undeclared lockfile changes. Lint checks source rules. B
 `docker/setup-buildx-action@v4.4.1` configures a BuildKit builder.
 
 ```yaml
-if: github.event_name != 'pull_request'
 uses: docker/login-action@v4.2.0
 ```
-
-The condition prevents pull requests from logging in or publishing.
 
 `docker/metadata-action@v6.2.0` uses `id: meta` to generate:
 
@@ -335,7 +307,7 @@ tags: |
 
 - `tags: |` declares a multiline value named `tags`. The `|` tells YAML to pass every following indented line as literal text to `docker/metadata-action`.
 - `type=ref,event=branch` uses the current Git ref for branch events. A push to `main` generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
-- `type=semver,pattern={{version}}` recognizes a semantic-version tag and emits the full version without the leading `v`. A `v1.2.3` tag generates `1.2.3`.
+- <span v-pre>`type=semver,pattern={{version}}`</span> recognizes a semantic-version tag and emits the full version without the leading `v`. A `v1.2.3` tag generates `1.2.3`.
 - Pull requests do not publish. Neither rule generates commit-SHA or `latest` tags.
 - Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/react-spa:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/react-spa:1.2.3`.
 - `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
@@ -343,7 +315,7 @@ tags: |
 ```yaml
 context: ./src/react-spa
 file: ./src/react-spa/deploy/vm-docker/Dockerfile
-push: ${{ github.event_name != 'pull_request' }}
+push: true
 tags: ${{ steps.meta.outputs.tags }}
 labels: ${{ steps.meta.outputs.labels }}
 cache-from: type=gha
@@ -352,7 +324,7 @@ cache-to: type=gha,mode=max
 
 - `context` is the Docker build root.
 - `file` selects the template Dockerfile.
-- Pull requests leave `push` false.
+- `push: true` pushes the image to GHCR after build (for both pull requests and pushes).
 - `tags` and `labels` read the `meta` step outputs (`tags` is a multiline list of full image references; `labels` is a multiline `key=value` list of OCI metadata labels).
 - `cache-from: type=gha` and `cache-to: type=gha,mode=max` store Docker build-layer cache in the **GHA** (GitHub Actions) cache service; `mode=max` caches intermediate build stages to speed up later builds.
 
@@ -370,13 +342,35 @@ cache-to: type=gha,mode=max
 
 - `name:` gives the shell step a readable title.
 - `id: deployment-image` names the step for `steps.deployment-image.outputs.value`.
-- `META_TAGS: ${{ steps.meta.outputs.tags }}` under `env:` safely passes the full image list (one line or multiple lines) into the shell without interpolating multiline text directly into the script.
+- <span v-pre>`META_TAGS: ${{ steps.meta.outputs.tags }}`</span> under `env:` safely passes the full image list (one line or multiple lines) into the shell without interpolating multiline text directly into the script.
 - `run: |` executes the Bash block.
 - `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"` takes only the first line as the deployment image:
   - `printf '%s\n' "${META_TAGS}"` prints the contents verbatim.
   - `|` pipes that output to the next command.
   - `head -n 1` keeps only the first line (every tag generated in the same build points to the exact same image digest, so any line refers to the same image).
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"` writes the full image reference in `key=value` format for the `deploy` job.
+
+#### Delete old untagged images
+
+```yaml
+- name: Delete old untagged images
+  uses: actions/delete-package-versions@v5
+  with:
+    package-name: react-spa
+    package-type: container
+    min-versions-to-keep: 0
+    delete-only-untagged-versions: true
+```
+
+Always **push the new image first, then delete old untagged images**. When a tag is overwritten, the previous image becomes untagged and can be cleaned up safely. Because cleanup runs after push, the package already exists, so `continue-on-error: true` is not needed.
+
+| Setting | Meaning |
+| --- | --- |
+| `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
+| `package-name: react-spa` | Target GHCR package name |
+| `package-type: container` | Specifies Docker container images |
+| `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
+| `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |
 
 ## Deployment
 
@@ -487,7 +481,7 @@ Read the script as five small stages:
 
 5. `docker image prune -f` cleans dangling images (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
 
-> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/react-spa-release-image.yml`, which only builds and pushes the public SemVer image (`type=semver,pattern={{version}}`) to GHCR with no cleanup or VM deployment.
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/react-spa-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR and cleans up untagged versions afterward, with no VM deployment.
 
 The top-level `name: cloud-native-deploy-templates-react-spa` in Compose isolates this project from `.NET`. Fixed `container_name` is for stable VM operations; it is not a substitute for Compose project isolation.
 

@@ -64,14 +64,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
         run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-      - name: Cleanup current branch image
-        if: github.event_name == 'push' && github.ref_type == 'branch'
-        continue-on-error: true
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          package: dotnet-webapi
-          delete-tags: ${{ github.ref_name }}
-          dry-run: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
@@ -79,7 +71,6 @@ jobs:
       - run: dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
       - uses: docker/setup-buildx-action@v4.4.1
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4.2.0
         with:
           registry: ${{ env.GHCR_REGISTRY }}
@@ -104,11 +95,18 @@ jobs:
         with:
           context: ./src/dotnet-webapi/Api
           file: ./src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Delete old untagged images
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: dotnet-webapi
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: true
 
   deploy:
     needs: test-and-build
@@ -233,7 +231,9 @@ env:
 
 Top-level `env` is available to the whole workflow. Login and image metadata reuse `env.GHCR_REGISTRY` instead of duplicating `ghcr.io`.
 
-Before a branch build, `dataaxiom/ghcr-cleanup-action` deletes only `github.ref_name`, which is `main`. It does not match SemVer names, and the action retains the underlying package version if other tags still reference it. The package must grant this repository package Admin access in GHCR Package Settings. Formal `v*` pushes run no cleanup step.
+After pushing the new image, the workflow uses GitHub's official `actions/delete-package-versions@v5` to delete only old **untagged** GHCR versions while keeping all tagged images (such as `main` and formal SemVer releases).
+
+> **Note:** With multi-architecture images or BuildKit attestations, deleting all untagged versions may remove referenced child manifests.
 
 ## 3. The `test-and-build` job
 
@@ -288,32 +288,7 @@ outputs:
 - `tr` converts it to lowercase because GHCR image repository names must be lowercase.
 - Appending `GHCR_OWNER=...` to `$GITHUB_ENV` makes it available to later steps in the same job.
 
-### 3.3 Cleanup the current branch image
-
-```yaml
-- name: Cleanup current branch image
-  if: github.event_name == 'push' && github.ref_type == 'branch'
-  continue-on-error: true
-  uses: dataaxiom/ghcr-cleanup-action@v1
-  with:
-    package: dotnet-webapi
-    delete-tags: ${{ github.ref_name }}
-    dry-run: false
-```
-
-- `name:` gives the cleanup step a readable log title.
-- `if:` runs only for a branch push.
-- `continue-on-error: true` allows a package-not-found or cleanup error to be reported without stopping build and deployment.
-- `github.event_name == 'push'` verifies that the workflow was started by a branch/tag push.
-- `github.ref_type == 'branch'` excludes tag pushes such as `v1.2.3`.
-- `uses:` runs the published GHCR cleanup Action at major version `v1`.
-- `with:` supplies inputs to the cleanup Action.
-- `package: dotnet-webapi` explicitly tells the Action which GHCR package to clean; it prevents use of the repository name as a guessed package name.
-- `delete-tags:` receives `github.ref_name`, which is `main` for this workflow.
-- `dry-run: false` performs real deletion instead of only previewing matches.
-- Formal SemVer tags are not selected, and the package version remains if another tag still references it.
-
-### 3.4 Install .NET
+### 3.3 Install .NET
 
 ```yaml
 - uses: actions/setup-dotnet@v6
@@ -340,11 +315,10 @@ Restore downloads NuGet dependencies for the concrete project. Build compiles it
 
 This configures a BuildKit-capable builder for the later image build.
 
-### 3.7 Log in to GHCR outside pull requests
+### 3.6 Log in to GHCR
 
 ```yaml
 - name: Login to GHCR
-  if: github.event_name != 'pull_request'
   uses: docker/login-action@v4.2.0
   with:
     registry: ${{ env.GHCR_REGISTRY }}
@@ -352,7 +326,6 @@ This configures a BuildKit-capable builder for the later image build.
     password: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-- `if` skips login for pull requests.
 - `registry` reads `ghcr.io` from the workflow environment.
 - `username` is the event actor.
 - `password` uses GitHub's temporary token, not a token committed to the repository.
@@ -375,7 +348,7 @@ tags: |
 
 - `tags: |` declares a multiline value named `tags`. The `|` tells YAML to preserve the following indented lines as literal text; each line is one tag-generation rule passed to `docker/metadata-action`.
 - `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
-- `type=semver,pattern={{version}}` is the second rule. `type=semver` recognizes a semantic-version tag, and `pattern={{version}}` generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
+- <span v-pre>`type=semver,pattern={{version}}`</span> is the second rule. `type=semver` recognizes a semantic-version tag, and <span v-pre>`pattern={{version}}`</span> generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
 - Pull requests do not publish an image. Branch builds maintain `main`, while formal tag builds maintain only the corresponding SemVer tag.
 - Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/dotnet-webapi:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/dotnet-webapi:1.2.3`.
 - `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
@@ -394,7 +367,7 @@ tags: |
 
 - `name:` gives the shell step a readable title.
 - `id: deployment-image` names this step so later jobs can read `steps.deployment-image.outputs.value`.
-- `META_TAGS: ${{ steps.meta.outputs.tags }}` under `env:` safely passes the full image list (one line or multiple lines) into the shell without interpolating multiline text directly into the script.
+- <span v-pre>`META_TAGS: ${{ steps.meta.outputs.tags }}`</span> under `env:` safely passes the full image list (one line or multiple lines) into the shell without interpolating multiline text directly into the script.
 - `run: |` executes the indented Bash block.
 - `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"` takes only the first line as the deployment image:
   - `printf '%s\n' "${META_TAGS}"` prints the contents verbatim.
@@ -410,7 +383,7 @@ tags: |
   with:
     context: ./src/dotnet-webapi/Api
     file: ./src/dotnet-webapi/Api/deploy/vm-docker/Dockerfile
-    push: ${{ github.event_name != 'pull_request' }}
+    push: true
     tags: ${{ steps.meta.outputs.tags }}
     labels: ${{ steps.meta.outputs.labels }}
     cache-from: type=gha
@@ -419,9 +392,31 @@ tags: |
 
 - `context` defines what Docker may copy into the build.
 - `file` selects the template's Dockerfile.
-- `push` is false for pull requests and true for eligible publication events.
+- `push: true` pushes the image to GHCR after build (for both pull requests and pushes).
 - `tags` and `labels` come from the metadata step (`steps.meta.outputs.tags` is a multiline list of full image references; `steps.meta.outputs.labels` is a multiline `key=value` list of OCI metadata labels).
 - `cache-from: type=gha` and `cache-to: type=gha,mode=max` store Docker build-layer cache in the **GHA** (GitHub Actions) cache service; `mode=max` caches intermediate build stages to speed up later builds.
+
+### 3.10 Delete old untagged images
+
+```yaml
+- name: Delete old untagged images
+  uses: actions/delete-package-versions@v5
+  with:
+    package-name: dotnet-webapi
+    package-type: container
+    min-versions-to-keep: 0
+    delete-only-untagged-versions: true
+```
+
+Always **push the new image first, then delete old untagged images**. When a tag is overwritten, the previous image becomes untagged and can be cleaned up safely. Because cleanup runs after push, the package already exists, so `continue-on-error: true` is not needed.
+
+| Setting | Meaning |
+| --- | --- |
+| `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
+| `package-name: dotnet-webapi` | Target GHCR package name |
+| `package-type: container` | Specifies Docker container images |
+| `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
+| `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |
 
 ## 4. The `deploy` job
 
@@ -522,6 +517,6 @@ Read the script in this order:
 
 5. Run `docker image prune -f` (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
 
-> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (`type=semver,pattern={{version}}`) to GHCR with no cleanup or VM deployment.
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR and cleans up untagged versions afterward, with no VM deployment.
 
 Compose uses `name: cloud-native-deploy-templates-dotnet-webapi`; fixed container names and the network name support VM operations but do not replace project isolation.
