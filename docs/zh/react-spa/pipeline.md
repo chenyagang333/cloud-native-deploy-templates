@@ -90,7 +90,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-react-spa
           tags: |
             type=ref,event=branch
       - name: Set deployment image
@@ -113,7 +113,7 @@ jobs:
       - name: Delete old untagged images
         uses: actions/delete-package-versions@v5
         with:
-          package-name: react-spa
+          package-name: cloud-native-deploy-templates-react-spa
           package-type: container
           min-versions-to-keep: 0
           delete-only-untagged-versions: true
@@ -312,7 +312,7 @@ tags: |
 - `type=ref,event=branch`在分支事件中使用当前 Git引用。推送到 `main`时生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
 - <span v-pre>`type=semver,pattern={{version}}`</span>识别语义版本标签，并生成去掉前导 `v`的完整版本。`v1.2.3`会生成 `1.2.3`。
 - Pull Request不会发布镜像。这两条规则不会生成提交 SHA或 `latest`标签。
-- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/react-spa:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/react-spa:1.2.3`。
+- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:1.2.3`。
 - `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
 
 ```yaml
@@ -359,7 +359,7 @@ cache-to: type=gha,mode=max
 - name: Delete old untagged images
   uses: actions/delete-package-versions@v5
   with:
-    package-name: react-spa
+    package-name: cloud-native-deploy-templates-react-spa
     package-type: container
     min-versions-to-keep: 0
     delete-only-untagged-versions: true
@@ -370,7 +370,7 @@ cache-to: type=gha,mode=max
 | 配置项 | 含义 |
 | --- | --- |
 | `uses: actions/delete-package-versions@v5` | GitHub 官方维护的 Package 版本删除 Action |
-| `package-name: react-spa` | 要清理的 GHCR 包名 |
+| `package-name: cloud-native-deploy-templates-react-spa` | 要清理的 GHCR 包名 |
 | `package-type: container` | 指定类型为 Docker 容器镜像 |
 | `min-versions-to-keep: 0` | 不额外强制保留旧版本（配合下一项只删 Untagged） |
 | `delete-only-untagged-versions: true` | **关键开关**：只删除没有任何 Tag 的旧镜像，保留所有带 Tag 的镜像 |

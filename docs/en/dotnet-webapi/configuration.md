@@ -75,7 +75,7 @@ Get-Content .\deploy-vm-key.pub | ssh <username>@<VM_HOST> "mkdir -p ~/.ssh && c
 GitHub creates newly pushed GHCR packages as Private by default. Change the visibility once so the VM and all users can pull without credentials:
 
 1. Sign in to GitHub and open your user or organization profile.
-2. Open **Packages** and select `dotnet-webapi`.
+2. Open **Packages** and select `cloud-native-deploy-templates-dotnet-webapi`.
 3. Click **Package settings**.
 4. Under **Danger Zone**, click **Change visibility**.
 5. Choose **Public** and confirm.

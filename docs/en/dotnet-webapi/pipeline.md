@@ -80,7 +80,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-dotnet-webapi
           tags: |
             type=ref,event=branch
       - name: Set deployment image
@@ -103,7 +103,7 @@ jobs:
       - name: Delete old untagged images
         uses: actions/delete-package-versions@v5
         with:
-          package-name: dotnet-webapi
+          package-name: cloud-native-deploy-templates-dotnet-webapi
           package-type: container
           min-versions-to-keep: 0
           delete-only-untagged-versions: true
@@ -350,7 +350,7 @@ tags: |
 - `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
 - <span v-pre>`type=semver,pattern={{version}}`</span> is the second rule. `type=semver` recognizes a semantic-version tag, and <span v-pre>`pattern={{version}}`</span> generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
 - Pull requests do not publish an image. Branch builds maintain `main`, while formal tag builds maintain only the corresponding SemVer tag.
-- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/dotnet-webapi:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/dotnet-webapi:1.2.3`.
+- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:1.2.3`.
 - `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
 
 #### 3.8.1 Set the deployment image
@@ -402,7 +402,7 @@ tags: |
 - name: Delete old untagged images
   uses: actions/delete-package-versions@v5
   with:
-    package-name: dotnet-webapi
+    package-name: cloud-native-deploy-templates-dotnet-webapi
     package-type: container
     min-versions-to-keep: 0
     delete-only-untagged-versions: true
@@ -413,7 +413,7 @@ Always **push the new image first, then delete old untagged images**. When a tag
 | Setting | Meaning |
 | --- | --- |
 | `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
-| `package-name: dotnet-webapi` | Target GHCR package name |
+| `package-name: cloud-native-deploy-templates-dotnet-webapi` | Target GHCR package name |
 | `package-type: container` | Specifies Docker container images |
 | `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
 | `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |

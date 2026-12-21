@@ -80,7 +80,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-dotnet-webapi
           tags: |
             type=ref,event=branch
       - name: Set deployment image
@@ -103,7 +103,7 @@ jobs:
       - name: Delete old untagged images
         uses: actions/delete-package-versions@v5
         with:
-          package-name: dotnet-webapi
+          package-name: cloud-native-deploy-templates-dotnet-webapi
           package-type: container
           min-versions-to-keep: 0
           delete-only-untagged-versions: true
@@ -351,7 +351,7 @@ tags: |
 - `type=ref,event=branch`是第一条规则。`type=ref`使用 GitHub 当前引用，`event=branch`只在分支事件下启用它。推送到 `main`时会生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
 - <span v-pre>`type=semver,pattern={{version}}`</span>是第二条规则。`type=semver`识别语义版本标签，<span v-pre>`pattern={{version}}`</span>生成去掉前导 `v`的完整规范版本。`v1.2.3`标签因此生成 `1.2.3`。
 - Pull Request不会发布镜像；分支构建维护 `main`，正式标签构建只维护对应的 SemVer标签。
-- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/dotnet-webapi:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/dotnet-webapi:1.2.3`。
+- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:1.2.3`。
 - `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
 
 #### 3.8.1 设置部署镜像地址
@@ -403,7 +403,7 @@ tags: |
 - name: Delete old untagged images
   uses: actions/delete-package-versions@v5
   with:
-    package-name: dotnet-webapi
+    package-name: cloud-native-deploy-templates-dotnet-webapi
     package-type: container
     min-versions-to-keep: 0
     delete-only-untagged-versions: true
@@ -414,7 +414,7 @@ tags: |
 | 配置项 | 含义 |
 | --- | --- |
 | `uses: actions/delete-package-versions@v5` | GitHub 官方维护的 Package 版本删除 Action |
-| `package-name: dotnet-webapi` | 要清理的 GHCR 包名 |
+| `package-name: cloud-native-deploy-templates-dotnet-webapi` | 要清理的 GHCR 包名 |
 | `package-type: container` | 指定类型为 Docker 容器镜像 |
 | `min-versions-to-keep: 0` | 不额外强制保留旧版本（配合下一项只删 Untagged） |
 | `delete-only-untagged-versions: true` | **关键开关**：只删除没有任何 Tag 的旧镜像，保留所有带 Tag 的镜像 |

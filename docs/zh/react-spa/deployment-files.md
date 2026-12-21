@@ -154,7 +154,7 @@ server {
 **解决的问题：**Compose 与 `deploy.sh`需要运行值，但仓库不能提交真实密钥。
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/react-spa:main
+IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 

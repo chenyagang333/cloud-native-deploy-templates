@@ -71,7 +71,7 @@ Store the private key in `VM_SSH_KEY`. Upload the public key through the cloud c
 GitHub creates newly pushed GHCR packages as Private by default. Change the visibility once so the VM and all users can pull without credentials:
 
 1. Sign in to GitHub and open your user or organization profile.
-2. Open **Packages** and select `react-spa`.
+2. Open **Packages** and select `cloud-native-deploy-templates-react-spa`.
 3. Click **Package settings**.
 4. Under **Danger Zone**, click **Change visibility**.
 5. Choose **Public** and confirm.

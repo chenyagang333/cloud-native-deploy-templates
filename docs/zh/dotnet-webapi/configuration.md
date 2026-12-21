@@ -74,7 +74,7 @@ Get-Content .\deploy-vm-key.pub | ssh <用户>@<虚拟机IP> "mkdir -p ~/.ssh &&
 GitHub Actions 首次推送新镜像到 GHCR 时，默认可见性为 Private。请执行一次以下设置，让虚拟机和所有用户都可以无需密钥直接拉取：
 
 1. 登录 GitHub，进入你的个人主页或组织主页。
-2. 点击 **Packages**，找到 `dotnet-webapi`。
+2. 点击 **Packages**，找到 `cloud-native-deploy-templates-dotnet-webapi`。
 3. 点击右侧 **Package settings**。
 4. 在页面底部的 **Danger Zone** 中，点击 **Change visibility**。
 5. 选择 **Public** 并确认。

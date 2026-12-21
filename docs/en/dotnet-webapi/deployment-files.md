@@ -178,7 +178,7 @@ server {
 ## 4. .env.example: learn the inputs
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/dotnet-webapi:main
+IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-dotnet-webapi:main
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 

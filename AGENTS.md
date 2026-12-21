@@ -44,7 +44,7 @@
   - `react-spa-vm-docker`: host port `30001`
   - Assign future templates the next available port from `30002`, in application/template registration order.
 - Use application-prefixed GitHub variables and Compose environment names for host ports, for example `DOTNET_WEBAPI_HTTP_PORT` and `REACT_SPA_HTTP_PORT`, so templates sharing one repository do not collide.
-- Container names must start with the repository name and include the full template name, for example `cloud-native-deploy-templates-dotnet-webapi`, `cloud-native-deploy-templates-dotnet-webapi-proxy`, and `cloud-native-deploy-templates-react-spa`.
+- Container names and GHCR package/image names must start with the repository name and include the full template name, for example `cloud-native-deploy-templates-dotnet-webapi`, `cloud-native-deploy-templates-dotnet-webapi-proxy`, and `cloud-native-deploy-templates-react-spa`.
 - Docker networks should use the repository/template prefix, for example `cloud-native-deploy-templates-dotnet-webapi-network`.
 - Keep application source code under `src/` and documentation under `docs/`; the VitePress documentation code is not application source code.
 - Keep the documentation domain `cloud-native-deploy-templates.zzxwzj.com` and preserve the Learn-compatible VitePress logo identity.

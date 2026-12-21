@@ -47,7 +47,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-dotnet-webapi
           tags: |
             type=ref,event=branch
       - name: Set deployment image
@@ -70,7 +70,7 @@ jobs:
       - name: Delete old untagged images
         uses: actions/delete-package-versions@v5
         with:
-          package-name: dotnet-webapi
+          package-name: cloud-native-deploy-templates-dotnet-webapi
           package-type: container
           min-versions-to-keep: 0
           delete-only-untagged-versions: true

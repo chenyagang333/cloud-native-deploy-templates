@@ -154,7 +154,7 @@ server {
 **Problem solved:** Compose and `deploy.sh` need runtime values, but secrets must not be committed.
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/react-spa:main
+IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 

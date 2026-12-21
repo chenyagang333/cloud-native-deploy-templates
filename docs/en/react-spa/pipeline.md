@@ -90,7 +90,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-react-spa
           tags: |
             type=ref,event=branch
       - name: Set deployment image
@@ -113,7 +113,7 @@ jobs:
       - name: Delete old untagged images
         uses: actions/delete-package-versions@v5
         with:
-          package-name: react-spa
+          package-name: cloud-native-deploy-templates-react-spa
           package-type: container
           min-versions-to-keep: 0
           delete-only-untagged-versions: true
@@ -309,7 +309,7 @@ tags: |
 - `type=ref,event=branch` uses the current Git ref for branch events. A push to `main` generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
 - <span v-pre>`type=semver,pattern={{version}}`</span> recognizes a semantic-version tag and emits the full version without the leading `v`. A `v1.2.3` tag generates `1.2.3`.
 - Pull requests do not publish. Neither rule generates commit-SHA or `latest` tags.
-- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/react-spa:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/react-spa:1.2.3`.
+- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:1.2.3`.
 - `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
 
 ```yaml
@@ -356,7 +356,7 @@ cache-to: type=gha,mode=max
 - name: Delete old untagged images
   uses: actions/delete-package-versions@v5
   with:
-    package-name: react-spa
+    package-name: cloud-native-deploy-templates-react-spa
     package-type: container
     min-versions-to-keep: 0
     delete-only-untagged-versions: true
@@ -367,7 +367,7 @@ Always **push the new image first, then delete old untagged images**. When a tag
 | Setting | Meaning |
 | --- | --- |
 | `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
-| `package-name: react-spa` | Target GHCR package name |
+| `package-name: cloud-native-deploy-templates-react-spa` | Target GHCR package name |
 | `package-type: container` | Specifies Docker container images |
 | `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
 | `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |
