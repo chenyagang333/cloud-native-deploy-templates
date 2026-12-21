@@ -41,8 +41,6 @@ on:
       - ".github/workflows/react-spa-vm-docker.yml"
   push:
     branches: [main]
-    tags:
-      - "v*"
     paths:
       - "src/react-spa/**"
       - ".github/workflows/react-spa-vm-docker.yml"
@@ -62,7 +60,7 @@ jobs:
       group: ghcr-${{ github.repository }}-react-spa
       cancel-in-progress: false
     outputs:
-      tag: ${{ steps.deployment-tag.outputs.value }}
+      image: ${{ steps.deployment-image.outputs.value }}
     defaults:
       run:
         working-directory: src/react-spa
@@ -104,15 +102,13 @@ jobs:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-      - name: Set deployment tag
-        id: deployment-tag
+      - name: Set deployment image
+        id: deployment-image
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+          echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -156,10 +152,7 @@ jobs:
       - name: Deploy React SPA
         uses: appleboy/ssh-action@v1.2.5
         env:
-          GHCR_OWNER: ${{ github.repository_owner }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ needs.test-and-build.outputs.tag }}
+          IMAGE: ${{ needs.test-and-build.outputs.image }}
           REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
           REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
         with:
@@ -167,13 +160,12 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,REACT_SPA_HTTP_PORT,REACT_SPA_DEPLOY_DIR
+          envs: IMAGE,REACT_SPA_HTTP_PORT,REACT_SPA_DEPLOY_DIR
           script: |
             set -euo pipefail
-            GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${REACT_SPA_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export REACT_SPA_HTTP_PORT
+            export IMAGE REACT_SPA_HTTP_PORT
             ./deploy.sh
 ```
 
@@ -243,22 +235,22 @@ test-and-build:
 - `defaults.run.working-directory`让这个作业的每个 `run`默认从 `src/react-spa`执行。
 - `concurrency.group`串行执行 React 的 GHCR 清理和推送操作。
 - `cancel-in-progress: false`允许正在运行的任务正常完成。
-- `outputs.tag`把部署标签传给后面的 `deploy`作业。
+- `outputs.image`把完整镜像地址传给后面的 `deploy`作业。
 
 ```yaml
 concurrency:
   group: ghcr-${{ github.repository }}-react-spa
   cancel-in-progress: false
 outputs:
-  tag: ${{ steps.deployment-tag.outputs.value }}
+  image: ${{ steps.deployment-image.outputs.value }}
 ```
 
 - `concurrency:`开始并发控制设置。
 - `group:`在仓库内创建 React 专用队列名称。
 - `cancel-in-progress: false`保留正在运行的任务。
 - `outputs:`声明本作业可以提供给其他作业的结果。
-- `tag:`定义输出名称。
-- `steps.deployment-tag.outputs.value`读取已命名步骤生成的部署标签。
+- `image:`定义输出名称。
+- `steps.deployment-image.outputs.value`读取已命名步骤生成的完整镜像地址。
 
 ### 3.1 检出和计算仓库所有者
 
@@ -345,9 +337,11 @@ tags: |
 ```
 
 - `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把后面每一行缩进文本原样传给 `docker/metadata-action`。
-- `type=ref,event=branch`在分支事件中使用当前 Git引用。推送到 `main`时生成镜像标签 `main`。
+- `type=ref,event=branch`在分支事件中使用当前 Git引用。推送到 `main`时生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
 - `type=semver,pattern={{version}}`识别语义版本标签，并生成去掉前导 `v`的完整版本。`v1.2.3`会生成 `1.2.3`。
 - Pull Request不会发布镜像。这两条规则不会生成提交 SHA或 `latest`标签。
+- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/react-spa:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/react-spa:1.2.3`。
+- `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
 
 ```yaml
 context: ./src/react-spa
@@ -362,31 +356,30 @@ cache-to: type=gha,mode=max
 - `context`是 Docker允许复制的应用根目录。
 - `file`选择部署目录中的 Dockerfile。
 - `push`在 Pull Request上为 `false`。
-- `tags`与 `labels`读取 `id: meta`的输出。
-- `cache-from`与 `cache-to`复用 GitHub Actions构建缓存。
+- `tags`与 `labels`读取 `id: meta`的输出（`tags` 是多行完整镜像引用；`labels` 是多行 `key=value` 的 OCI 元数据标签）。
+- `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
 
-#### 设置部署标签
+#### 设置部署镜像地址
 
 ```yaml
-- name: Set deployment tag
-  id: deployment-tag
+- name: Set deployment image
+  id: deployment-image
+  env:
+    META_TAGS: ${{ steps.meta.outputs.tags }}
   run: |
-    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-    else
-      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-    fi
+    IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+    echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
 ```
 
 - `name:`给 Shell步骤设置可读名称。
-- `id: deployment-tag`命名步骤，供 `steps.deployment-tag.outputs.value`读取。
+- `id: deployment-image`命名步骤，供 `steps.deployment-image.outputs.value`读取。
+- `env:`中的 `META_TAGS: ${{ steps.meta.outputs.tags }}`把 `metadata-action`生成的完整镜像地址列表（可能是一行或多行）安全地传入 Shell环境变量，避免直接把多行表达式拼进命令里。
 - `run: |`执行多行 Bash代码块。
-- `GITHUB_REF_TYPE`在 `v*`推送时为 `tag`，分支推送时为 `branch`。
-- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]`判断是否由标签触发。
-- `${GITHUB_REF_NAME#v}`删除开头的 `v`。
-- `echo "value=..." >> "$GITHUB_OUTPUT"`写入输出键和值。
-- `else`分支原样写入分支名。
-- `fi`结束条件块。
+- `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"`取出第一行作为部署镜像地址：
+  - `printf '%s\n' "${META_TAGS}"`按原样逐行输出 `META_TAGS`的内容。
+  - `|`把输出送给下一条命令。
+  - `head -n 1`只保留第一行（同一次构建生成的多个 tag 指向同一个镜像内容，取哪一行对应的镜像本质上是一样的）。
+- `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"`把这一行完整镜像地址按 `key=value`格式写入输出，供 `deploy`作业直接使用。
 
 ## 虚拟机部署
 
@@ -420,7 +413,15 @@ set -euo pipefail
 sudo install -d -m 0755 -o "$USER" -g "$USER" "${REACT_SPA_DEPLOY_DIR}"
 ```
 
-`install -d`创建目录，权限为 `0755`，所有者为当前 SSH用户。
+远程命令各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `sudo` | 以管理员权限执行目录创建（因为 `/opt/...` 通常需要 root 权限） |
+| `install -d` | 创建目录（类似 `mkdir -p`，如果已存在不会报错） |
+| `-m 0755` | 设置目录权限：所有者可读写执行，其他人可读和进入 |
+| `-o "$USER"` | 将目录所有者设为当前 SSH 登录用户 |
+| `-g "$USER"` | 将目录所属用户组设为当前 SSH 登录用户的组 |
 
 ### 4.2 SCP同步部署资源
 
@@ -436,26 +437,22 @@ strip_components: 4
 
 ```yaml
 env:
-  GHCR_OWNER: ${{ github.repository_owner }}
-  GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-  GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ needs.test-and-build.outputs.tag }}
+  IMAGE: ${{ needs.test-and-build.outputs.image }}
   REACT_SPA_HTTP_PORT: ${{ vars.REACT_SPA_HTTP_PORT || '30001' }}
   REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
 ```
 
-仓库所有者、加密凭据、分支名或 SemVer 标签、宿主机端口和目录分别传入远端。
+完整镜像地址、宿主机端口和目录分别传入远端（镜像设置为公开 Public，无需 `GHCR_USERNAME` 或 `GHCR_TOKEN`）。
 
 ```bash
 set -euo pipefail
-GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
 cd "${REACT_SPA_DEPLOY_DIR}"
 chmod +x deploy.sh
-export REACT_SPA_HTTP_PORT
+export IMAGE REACT_SPA_HTTP_PORT
 ./deploy.sh
 ```
 
-脚本先转小写所有者、进入目录、设置可执行权限，再导出端口并启动 `deploy.sh`。其他变量已经由 SSH Action放入远端环境，`deploy.sh`可以直接读取。
+脚本进入目录、设置可执行权限，导出变量并启动 `deploy.sh`。
 
 ## deploy.sh 完整源码
 
@@ -463,17 +460,11 @@ export REACT_SPA_HTTP_PORT
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 REACT_SPA_HTTP_PORT="${REACT_SPA_HTTP_PORT:-30001}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 REACT_SPA_HTTP_PORT=${REACT_SPA_HTTP_PORT}
 EOF
 
@@ -485,11 +476,21 @@ docker image prune -f
 
 按 5 个小阶段阅读脚本：
 
-1. `set -euo pipefail`和必需变量表达式校验执行环境。
-2. `docker login`通过 stdin授权 GHCR，不把令牌放进命令参数。
-3. `cat > .env`把工作流变量变成 Compose 插值。
-4. `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true`只删除当前模板固定名称旧容器，保证 Compose 能安全重建同名容器。
-5. `pull`、`up`、`prune`拉取提交镜像、启动隔离服务、清理项目孤儿容器和悬空镜像。
+1. `set -euo pipefail`和必需变量表达式校验执行环境（`-e` 遇错即停，`-u` 未定义变量报错，`-o pipefail` 管道内任一段失败即失败）。
+2. `cat > .env`把工作流变量变成 Compose 插值（镜像为公开包，无需 `docker login`）。
+3. `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true`只删除当前模板固定名称旧容器，保证 Compose 能安全重建同名容器（`-f` 强制删除运行中容器，`>/dev/null 2>&1` 静音输出，`|| true` 允许首次部署容器不存在时继续）。
+4. `docker compose pull`拉取镜像，然后执行 `docker compose up -d --remove-orphans --force-recreate`：
+
+| 参数 | 含义 |
+| --- | --- |
+| `up` | 创建并启动 `docker-compose.yml` 中定义的服务（容器、网络、卷等） |
+| `-d` | **detached 模式**，在后台运行，不占用当前终端 |
+| `--remove-orphans` | 删除**孤儿容器**——即那些在 compose 文件中已不存在、但之前由旧配置创建的容器 |
+| `--force-recreate` | **强制重新创建**容器，即使配置和镜像没有变化也会重建（而不是复用现有容器） |
+
+5. `docker image prune -f`清理悬空镜像（`image prune` 删除未被使用的 `<none>` 镜像，`-f` 免确认直接执行）。
+
+> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/react-spa-release-image.yml` 独立触发，仅使用 `type=semver,pattern={{version}}` 构建并推送公开镜像到 GHCR，不执行清理和部署。
 
 Compose 顶层 `name: cloud-native-deploy-templates-react-spa` 隔离 React 与 .NET 项目。固定 `container_name` 用于稳定运维与清理，不是 Compose 项目隔离的替代方案。
 

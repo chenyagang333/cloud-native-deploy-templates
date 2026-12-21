@@ -18,8 +18,8 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 > **Prepare these values before creating the secrets:**
 >
 > - `VM_SSH_KEY`: complete [SSH key creation and upload](#ssh-key) first.
-> - `GHCR_USERNAME` and `GHCR_TOKEN`: complete [PAT creation](#create-ghcr-pat) first.
 > - `VM_HOST`, `VM_USER`, and `VM_SSH_PORT`: get them from the VM IP, login username, and SSH configuration.
+> - This template's GHCR images are **Public**, so the VM does **not** need `GHCR_USERNAME` or `GHCR_TOKEN` to pull images.
 
 | Secret | Purpose |
 |---|---|
@@ -27,8 +27,6 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 | `VM_USER` | SSH username |
 | `VM_SSH_PORT` | SSH port, usually `22` |
 | `VM_SSH_KEY` | Private SSH key |
-| `GHCR_USERNAME` | GitHub username or organization |
-| `GHCR_TOKEN` | PAT with `read:packages` |
 
 <a id="ssh-key"></a>
 ### SSH Key
@@ -71,39 +69,17 @@ Get-Content .\deploy-vm-key.pub | ssh <username>@<VM_HOST> "mkdir -p ~/.ssh && c
 
 `deploy-vm-key` is the private key and `deploy-vm-key.pub` is the public key. Upload the public key through the cloud console or `authorized_keys`; store only the private key in `VM_SSH_KEY`.
 
-<a id="create-ghcr-pat"></a>
-### Create the GHCR Personal Access Token
+<a id="public-ghcr-package"></a>
+### Set the GHCR Package Visibility to Public
 
-For a small team or beginner setup, use a Classic PAT:
+GitHub creates newly pushed GHCR packages as Private by default. Change the visibility once so the VM and all users can pull without credentials:
 
-1. Sign in to GitHub.
-2. Click the profile picture in the top-right corner.
-3. Open **Settings**.
-4. In the left sidebar, open **Developer settings**.
-5. Open **Personal access tokens**.
-6. Open **Tokens (classic)**.
-7. Click **Generate new token**, then choose **Generate new token (classic)**.
-8. Enter a name such as `vm-ghcr-read`.
-9. Optionally set an expiration date. Never choose a non-expiring token for a production VM.
-10. Select only `read:packages`.
-11. Click **Generate token**.
-12. Copy the token immediately and store it in `GHCR_TOKEN`. GitHub shows it only once.
-
-Use the PAT username as `GHCR_USERNAME`.
-
-Do not put the PAT in repository files, Docker Compose, `.env`, screenshots, or chat messages.
-
-Then save it in GitHub:
-
-1. Open the repository.
-2. Open **Settings**.
-3. Open **Secrets and variables**.
-4. Open **Actions**.
-5. Open the **Secrets** tab.
-6. Click **New repository secret**.
-7. Enter `GHCR_TOKEN` as the name.
-8. Paste the PAT into **Secret**.
-9. Click **Add secret**.
+1. Sign in to GitHub and open your user or organization profile.
+2. Open **Packages** and select `dotnet-webapi`.
+3. Click **Package settings**.
+4. Under **Danger Zone**, click **Change visibility**.
+5. Choose **Public** and confirm.
+6. Also ensure the current repository has **Admin** access under **Manage Actions access** so branch builds can clean up the old `main` tag.
 
 ## Docker and VM
 

@@ -2,7 +2,7 @@ name: cloud-native-deploy-templates-dotnet-webapi
 
 services:
   api:
-    image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
+    image: ${IMAGE}
     container_name: cloud-native-deploy-templates-dotnet-webapi
     restart: unless-stopped
     networks:

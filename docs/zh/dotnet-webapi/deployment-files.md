@@ -90,7 +90,7 @@ name: cloud-native-deploy-templates-dotnet-webapi
 
 services:
   api:
-    image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
+    image: ${IMAGE}
     container_name: cloud-native-deploy-templates-dotnet-webapi
     restart: unless-stopped
     networks:
@@ -178,38 +178,30 @@ server {
 ## 4. .env.example：认识运行参数
 
 ```dotenv
-GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-main-or-semver-tag
+IMAGE=ghcr.io/your-github-username-or-organization/dotnet-webapi:main
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
 每个值只负责一件事：
 
-- `GHCR_OWNER`：拥有 API 镜像的 GitHub 用户或组织。
-- `TAG`：当前分支名或完整 SemVer 镜像标签。
+- `IMAGE`：要部署的完整 API 镜像地址（含仓库所有者与分支名或 SemVer 标签）。
 - `DOTNET_WEBAPI_HTTP_PORT`：公开虚拟机端口，模板固定为 `30000`。
 
 真实值由工作流传入；这个文件只是安全的说明模板。
 
 ## 5. deploy.sh：安全替换两个容器
 
-**解决的问题：**虚拟机需要登录 GHCR、生成真实 `.env`、拉取指定镜像，并在不影响其他模板的前提下替换旧容器。
+**解决的问题：**虚拟机需要生成真实 `.env`、从公开 GHCR 拉取指定镜像，并在不影响其他模板的前提下替换旧容器。
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 DOTNET_WEBAPI_HTTP_PORT="${DOTNET_WEBAPI_HTTP_PORT:-30000}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 DOTNET_WEBAPI_HTTP_PORT=${DOTNET_WEBAPI_HTTP_PORT}
 EOF
 
@@ -219,13 +211,20 @@ docker compose up -d --remove-orphans --force-recreate
 docker image prune -f
 ```
 
-### 校验与登录
+### 校验参数
 
 - `#!/usr/bin/env bash`选择 Bash。
-- `set -euo pipefail`在错误、变量未设置或管道失败时立即停止。
-- `${NAME:?message}`拒绝缺失的凭据或镜像标签。
+- `set -euo pipefail`开启严格模式，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `-e` | 任意命令返回非零退出码（失败）时，脚本立即停止 |
+| `-u` | 引用未定义的变量时立即报错并退出，防止拼写错误导致空值继续执行 |
+| `-o pipefail` | 管道命令（如 `a \| b`）中只要有任意一段失败，整个管道就算失败 |
+
+- `${NAME:?message}`拒绝缺失的镜像地址。
 - `${DOTNET_WEBAPI_HTTP_PORT:-30000}`提供模板默认端口。
-- `docker login`通过 stdin接收令牌。
+- 镜像设置为公开（Public），因此不需要执行 `docker login` 或传入 `GHCR_USERNAME`、`GHCR_TOKEN`。
 
 ### 准备运行配置
 
@@ -234,11 +233,33 @@ docker image prune -f
 
 ### 替换服务
 
-- `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true`只删除本模板固定名称的两个旧容器；第一次部署不存在时也允许继续。
+- `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true`只删除本模板固定名称的两个旧容器，各参数含义：
+
+| 参数/写法 | 含义 |
+| --- | --- |
+| `rm` | 删除指定容器 |
+| `-f` | 强制删除，即使容器正在运行也会先停止再删除 |
+| `>/dev/null` | 丢弃正常输出（stdout），避免日志噪音 |
+| `2>&1` | 把错误输出（stderr）也重定向到同一位置（`/dev/null`） |
+| `\|\| true` | 即使命令失败（例如第一次部署时旧容器不存在），也返回成功状态，让脚本继续往下执行 |
+
 - 这个清理用于从旧 Compose 项目标签迁移；旧容器仍占用固定名称时，仅有 `--force-recreate`无法创建新容器。
-- `docker compose pull`拉取 `${TAG}`对应的精确镜像。
-- `docker compose up -d --remove-orphans --force-recreate`在隔离项目中创建服务、清理自身孤儿容器并强制重建。
-- `docker image prune -f`清理悬空镜像。
+- `docker compose pull`拉取 `${IMAGE}`对应的精确镜像。
+- `docker compose up -d --remove-orphans --force-recreate`创建并启动服务，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `up` | 创建并启动 `docker-compose.yml` 中定义的服务（容器、网络、卷等） |
+| `-d` | **detached 模式**，在后台运行，不占用当前终端 |
+| `--remove-orphans` | 删除**孤儿容器**——即那些在 compose 文件中已不存在、但之前由旧配置创建的容器 |
+| `--force-recreate` | **强制重新创建**容器，即使配置和镜像没有变化也会重建（而不是复用现有容器） |
+
+- `docker image prune -f`清理悬空镜像，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `image prune` | 删除不再被任何容器使用、且没有标签（`<none>`）的悬空镜像 |
+| `-f` | 强制执行，不弹出交互式确认提示（适合自动化脚本） |
 
 ## 6. GitHub Actions：把全部步骤串起来
 

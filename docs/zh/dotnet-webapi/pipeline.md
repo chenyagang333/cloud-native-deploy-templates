@@ -40,8 +40,6 @@ on:
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
   push:
     branches: [main]
-    tags:
-      - "v*"
     paths:
       - "src/dotnet-webapi/**"
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
@@ -61,7 +59,7 @@ jobs:
       group: ghcr-${{ github.repository }}-dotnet-webapi
       cancel-in-progress: false
     outputs:
-      tag: ${{ steps.deployment-tag.outputs.value }}
+      image: ${{ steps.deployment-image.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
@@ -94,15 +92,13 @@ jobs:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-      - name: Set deployment tag
-        id: deployment-tag
+      - name: Set deployment image
+        id: deployment-image
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+          echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -146,10 +142,7 @@ jobs:
       - name: Deploy API
         uses: appleboy/ssh-action@v1.2.5
         env:
-          GHCR_OWNER: ${{ github.repository_owner }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ needs.test-and-build.outputs.tag }}
+          IMAGE: ${{ needs.test-and-build.outputs.image }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
@@ -157,13 +150,12 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
+          envs: IMAGE,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
           script: |
             set -euo pipefail
-            GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
+            export IMAGE DOTNET_WEBAPI_HTTP_PORT
             ./deploy.sh
 ```
 
@@ -259,22 +251,22 @@ jobs:
 - `steps`中的步骤按从上到下顺序执行。
 - `concurrency.group`给这个应用分配一个单独的 GHCR 构建队列，避免多个运行同时清理和推送同一组标签。
 - `cancel-in-progress: false`表示新运行到来时不取消正在执行的运行，而是等待它完成。
-- `outputs.tag`把 `steps.deployment-tag.outputs.value`暴露给后面的 `deploy`作业。
+- `outputs.image`把 `steps.deployment-image.outputs.value`暴露给后面的 `deploy`作业。
 
 ```yaml
 concurrency:
   group: ghcr-${{ github.repository }}-dotnet-webapi
   cancel-in-progress: false
 outputs:
-  tag: ${{ steps.deployment-tag.outputs.value }}
+  image: ${{ steps.deployment-image.outputs.value }}
 ```
 
 - `concurrency:`开始并发控制配置。
 - `group:`用仓库名和应用名组成唯一队列名称。
 - `cancel-in-progress: false`表示保留正在运行的任务，不会因为新任务到来而中断。
 - `outputs:`声明本作业可以提供给其他作业的结果。
-- `tag:`定义暴露给外部的输出名称。
-- `steps.deployment-tag.outputs.value`读取 ID为 `deployment-tag`的步骤写出的值。
+- `image:`定义暴露给外部的输出名称。
+- `steps.deployment-image.outputs.value`读取 ID为 `deployment-image`的步骤写出的完整镜像地址。
 
 ### 3.1 检出源码
 
@@ -383,32 +375,33 @@ tags: |
 ```
 
 - `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把下面缩进的每一行按原文保留；每一行都会作为一个标签生成规则传给 `docker/metadata-action`。
-- `type=ref,event=branch`是第一条规则。`type=ref`使用 GitHub 当前引用，`event=branch`只在分支事件下启用它。推送到 `main`时会生成镜像标签 `main`。
+- `type=ref,event=branch`是第一条规则。`type=ref`使用 GitHub 当前引用，`event=branch`只在分支事件下启用它。推送到 `main`时会生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
 - `type=semver,pattern={{version}}`是第二条规则。`type=semver`识别语义版本标签，`pattern={{version}}`生成去掉前导 `v`的完整规范版本。`v1.2.3`标签因此生成 `1.2.3`。
 - Pull Request不会发布镜像；分支构建维护 `main`，正式标签构建只维护对应的 SemVer标签。
+- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/dotnet-webapi:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/dotnet-webapi:1.2.3`。
+- `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
 
-#### 3.8.1 设置部署标签
+#### 3.8.1 设置部署镜像地址
 
 ```yaml
-- name: Set deployment tag
-  id: deployment-tag
+- name: Set deployment image
+  id: deployment-image
+  env:
+    META_TAGS: ${{ steps.meta.outputs.tags }}
   run: |
-    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-    else
-      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-    fi
+    IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+    echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
 ```
 
 - `name:`给 Shell步骤设置可读名称。
-- `id: deployment-tag`命名步骤，后续作业可读取 `steps.deployment-tag.outputs.value`。
+- `id: deployment-image`命名步骤，后续作业可通过 `steps.deployment-image.outputs.value`读取它。
+- `env:`中的 `META_TAGS: ${{ steps.meta.outputs.tags }}`把 `metadata-action`生成的完整镜像地址列表（可能是一行或多行）安全地传入 Shell环境变量，避免直接把多行表达式拼进命令里。
 - `run: |`表示执行缩进后的多行 Bash代码块。
-- `GITHUB_REF_TYPE`在 `v*`推送时为 `tag`，在分支推送时为 `branch`。
-- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]`判断当前是否由标签触发。
-- `${GITHUB_REF_NAME#v}`删除 `v1.2.3`中开头的 `v`。
-- `echo "value=..." >> "$GITHUB_OUTPUT"`按 key/value格式写入步骤输出。
-- `else`分支会原样写入分支名，例如 `main`。
-- `fi`结束 Bash `if`块。
+- `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"`取出第一行作为部署镜像地址：
+  - `printf '%s\n' "${META_TAGS}"`按原样逐行输出 `META_TAGS`的内容。
+  - `|`把输出送给下一条命令。
+  - `head -n 1`只保留第一行（同一次构建生成的多个 tag 指向同一个镜像内容，取哪一行对应的镜像本质上是一样的）。
+- `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"`把这一行完整镜像地址按 `key=value`格式写入步骤输出，供 `deploy`作业直接使用。
 
 ### 3.9 构建并发布镜像
 
@@ -428,8 +421,8 @@ tags: |
 - `context`是 Docker 能复制的项目根目录。
 - `file`明确选择项目部署目录里的 Dockerfile。
 - `push`在 Pull Request上为 `false`，只在其他事件推送。
-- `tags`与 `labels`读取 `meta`步骤输出。
-- `cache-from`和 `cache-to`使用 GitHub Actions 缓存，减少重复构建。
+- `tags`与 `labels`读取 `meta`步骤输出（`steps.meta.outputs.tags` 是多行完整镜像引用；`steps.meta.outputs.labels` 是多行 `key=value` 的 OCI 元数据标签）。
+- `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
 
 ## 4. `deploy` 作业
 
@@ -460,7 +453,15 @@ script: |
   sudo install -d -m 0755 -o "$USER" -g "$USER" "${DOTNET_WEBAPI_DEPLOY_DIR}"
 ```
 
-`envs`明确允许哪些环境变量从 Runner传入远程 Shell。`script`里的 `install -d`创建目录；`-m 0755`设置权限，`-o/-g`设置为当前 SSH用户所有。
+`envs`明确允许哪些环境变量从 Runner传入远程 Shell。`script`里的命令各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `sudo` | 以管理员权限执行目录创建（因为 `/opt/...` 通常需要 root 权限） |
+| `install -d` | 创建目录（类似 `mkdir -p`，如果已存在不会报错） |
+| `-m 0755` | 设置目录权限：所有者可读写执行，其他人可读和进入 |
+| `-o "$USER"` | 将目录所有者设为当前 SSH 登录用户 |
+| `-g "$USER"` | 将目录所属用户组设为当前 SSH 登录用户的组 |
 
 ### 4.2 只同步部署文件
 
@@ -476,34 +477,29 @@ strip_components: 5
 
 ```yaml
 env:
-  GHCR_OWNER: ${{ github.repository_owner }}
-  GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-  GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ needs.test-and-build.outputs.tag }}
+  IMAGE: ${{ needs.test-and-build.outputs.image }}
   DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
   DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
 ```
 
-- `github.repository_owner`决定镜像所有者。
-- GHCR用户名和令牌来自加密 Secrets。
-- `test-and-build.outputs.tag`让部署使用当前分支名或正式 SemVer。
+- `test-and-build.outputs.image`传入完整的镜像地址（包含仓库地址、小写所有者、应用名和分支名）。
 - `|| '30000'`表示变量为空时使用模板固定端口。
 - 部署目录来自普通 Variable。
+- 镜像设置为公开（Public），拉取镜像不需要传入 `GHCR_USERNAME` 或 `GHCR_TOKEN`。
 
 ### 4.4 在虚拟机执行部署
 
 ```yaml
-envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
+envs: IMAGE,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
 script: |
   set -euo pipefail
-  GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
   cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
   chmod +x deploy.sh
-  export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
+  export IMAGE DOTNET_WEBAPI_HTTP_PORT
   ./deploy.sh
 ```
 
-`envs`将选定变量传入远端 Shell。脚本先再次转小写所有者，进入部署目录，赋予 `deploy.sh`执行权限，导出变量给子进程，最后运行脚本。
+`envs`将选定变量传入远端 Shell。脚本进入部署目录，赋予 `deploy.sh`执行权限，导出变量给子进程，最后运行脚本。
 
 ## deploy.sh 完整源码
 
@@ -511,17 +507,11 @@ script: |
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 DOTNET_WEBAPI_HTTP_PORT="${DOTNET_WEBAPI_HTTP_PORT:-30000}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 DOTNET_WEBAPI_HTTP_PORT=${DOTNET_WEBAPI_HTTP_PORT}
 EOF
 
@@ -533,10 +523,20 @@ docker image prune -f
 
 按以下顺序阅读脚本：
 
-1. 用 `set -euo pipefail`和必需变量表达式校验运行环境。
-2. 通过 stdin登录 GHCR。
-3. 写入 Compose使用的运行时 `.env`。
-4. `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true`只删除当前模板固定名称的代理和 API旧容器。
-5. 拉取精确标签、重建隔离项目并清理悬空镜像。
+1. 用 `set -euo pipefail`和必需变量表达式校验运行环境（`-e` 遇错即停，`-u` 未定义变量报错，`-o pipefail` 管道内任一段失败即失败）。
+2. 写入 Compose使用的运行时 `.env`（镜像为公开包，无需 `docker login`）。
+3. `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true`只删除当前模板固定名称的代理和 API旧容器（`-f` 强制删除运行中容器，`>/dev/null 2>&1` 静音输出，`|| true` 允许首次部署容器不存在时继续）。
+4. `docker compose pull` 拉取镜像，然后执行 `docker compose up -d --remove-orphans --force-recreate`：
+
+| 参数 | 含义 |
+| --- | --- |
+| `up` | 创建并启动 `docker-compose.yml` 中定义的服务（容器、网络、卷等） |
+| `-d` | **detached 模式**，在后台运行，不占用当前终端 |
+| `--remove-orphans` | 删除**孤儿容器**——即那些在 compose 文件中已不存在、但之前由旧配置创建的容器 |
+| `--force-recreate` | **强制重新创建**容器，即使配置和镜像没有变化也会重建（而不是复用现有容器） |
+
+5. `docker image prune -f` 清理悬空镜像（`image prune` 删除未被使用的 `<none>` 镜像，`-f` 免确认直接执行）。
+
+> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/dotnet-webapi-release-image.yml` 独立触发，仅使用 `type=semver,pattern={{version}}` 构建并推送公开镜像到 GHCR，不执行清理和部署。
 
 Compose 顶层使用 `name: cloud-native-deploy-templates-dotnet-webapi`；固定容器名与网络名方便虚拟机运维，但不能替代 Compose 项目隔离。

@@ -1,0 +1,60 @@
+name: Release React SPA Docker Image on Git Tag
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  GHCR_REGISTRY: ghcr.io
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/react-spa
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set lowercase GHCR owner
+        run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.0"
+          cache: pnpm
+          cache-dependency-path: src/react-spa/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run build
+      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Login to GHCR
+        uses: docker/login-action@v4.2.0
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/react-spa
+          tags: |
+            type=semver,pattern={{version}}
+      - name: Build and push
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./src/react-spa
+          file: ./src/react-spa/deploy/vm-docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

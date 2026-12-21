@@ -40,8 +40,6 @@ on:
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
   push:
     branches: [main]
-    tags:
-      - "v*"
     paths:
       - "src/dotnet-webapi/**"
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
@@ -61,7 +59,7 @@ jobs:
       group: ghcr-${{ github.repository }}-dotnet-webapi
       cancel-in-progress: false
     outputs:
-      tag: ${{ steps.deployment-tag.outputs.value }}
+      image: ${{ steps.deployment-image.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
@@ -94,15 +92,13 @@ jobs:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-      - name: Set deployment tag
-        id: deployment-tag
+      - name: Set deployment image
+        id: deployment-image
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+          echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -146,10 +142,7 @@ jobs:
       - name: Deploy API
         uses: appleboy/ssh-action@v1.2.5
         env:
-          GHCR_OWNER: ${{ github.repository_owner }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ needs.test-and-build.outputs.tag }}
+          IMAGE: ${{ needs.test-and-build.outputs.image }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
@@ -157,13 +150,12 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
+          envs: IMAGE,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
           script: |
             set -euo pipefail
-            GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
+            export IMAGE DOTNET_WEBAPI_HTTP_PORT
             ./deploy.sh
 ```
 
@@ -258,22 +250,22 @@ jobs:
 - `steps` run sequentially from top to bottom.
 - `concurrency.group` gives this application a single GHCR build/deployment cleanup queue, so two runs cannot race against the same package tags.
 - `cancel-in-progress: false` lets the active run finish instead of cancelling it when a new run starts.
-- `outputs.tag` publishes `steps.deployment-tag.outputs.value` to the later `deploy` job.
+- `outputs.image` publishes `steps.deployment-image.outputs.value` to the later `deploy` job.
 
 ```yaml
 concurrency:
   group: ghcr-${{ github.repository }}-dotnet-webapi
   cancel-in-progress: false
 outputs:
-  tag: ${{ steps.deployment-tag.outputs.value }}
+  image: ${{ steps.deployment-image.outputs.value }}
 ```
 
 - `concurrency:` starts the serialized-run settings.
 - `group:` is the unique queue name, combining repository and application names.
 - `cancel-in-progress: false` means waiting runs are retained rather than discarded.
 - `outputs:` declares values that one job exposes to another job.
-- `tag:` names the exposed output.
-- `steps.deployment-tag.outputs.value` reads the value written by the step whose ID is `deployment-tag`.
+- `image:` names the exposed output.
+- `steps.deployment-image.outputs.value` reads the full image reference written by the step whose ID is `deployment-image`.
 
 ### 3.1 Checkout
 
@@ -382,32 +374,33 @@ tags: |
 ```
 
 - `tags: |` declares a multiline value named `tags`. The `|` tells YAML to preserve the following indented lines as literal text; each line is one tag-generation rule passed to `docker/metadata-action`.
-- `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`.
+- `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
 - `type=semver,pattern={{version}}` is the second rule. `type=semver` recognizes a semantic-version tag, and `pattern={{version}}` generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
 - Pull requests do not publish an image. Branch builds maintain `main`, while formal tag builds maintain only the corresponding SemVer tag.
+- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/dotnet-webapi:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/dotnet-webapi:1.2.3`.
+- `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
 
-#### 3.8.1 Set the deployment tag
+#### 3.8.1 Set the deployment image
 
 ```yaml
-- name: Set deployment tag
-  id: deployment-tag
+- name: Set deployment image
+  id: deployment-image
+  env:
+    META_TAGS: ${{ steps.meta.outputs.tags }}
   run: |
-    if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-      echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-    else
-      echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-    fi
+    IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+    echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
 ```
 
 - `name:` gives the shell step a readable title.
-- `id: deployment-tag` names this step so later jobs can read `steps.deployment-tag.outputs.value`.
+- `id: deployment-image` names this step so later jobs can read `steps.deployment-image.outputs.value`.
+- `META_TAGS: ${{ steps.meta.outputs.tags }}` under `env:` safely passes the full image list (one line or multiple lines) into the shell without interpolating multiline text directly into the script.
 - `run: |` executes the indented Bash block.
-- `GITHUB_REF_TYPE` is `tag` for a `v*` push and `branch` for a branch push.
-- `[[ "${GITHUB_REF_TYPE}" == "tag" ]]` checks for a tag event.
-- `${GITHUB_REF_NAME#v}` removes the leading `v` from a tag such as `v1.2.3`.
-- `echo "value=..." >> "$GITHUB_OUTPUT"` writes the result in the key/value output format.
-- The `else` branch writes the branch name unchanged, such as `main`.
-- `fi` closes the Bash `if` block.
+- `IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"` takes only the first line as the deployment image:
+  - `printf '%s\n' "${META_TAGS}"` prints the contents verbatim.
+  - `|` pipes that output to the next command.
+  - `head -n 1` keeps only the first line (every tag generated in the same build points to the exact same image digest, so any line refers to the same image).
+- `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"` writes the full image reference in `key=value` output format for the `deploy` job.
 
 ### 3.9 Build and publish the image
 
@@ -427,8 +420,8 @@ tags: |
 - `context` defines what Docker may copy into the build.
 - `file` selects the template's Dockerfile.
 - `push` is false for pull requests and true for eligible publication events.
-- `tags` and `labels` come from the metadata step.
-- GitHub Actions cache is reused through `cache-from` and `cache-to`.
+- `tags` and `labels` come from the metadata step (`steps.meta.outputs.tags` is a multiline list of full image references; `steps.meta.outputs.labels` is a multiline `key=value` list of OCI metadata labels).
+- `cache-from: type=gha` and `cache-to: type=gha,mode=max` store Docker build-layer cache in the **GHA** (GitHub Actions) cache service; `mode=max` caches intermediate build stages to speed up later builds.
 
 ## 4. The `deploy` job
 
@@ -450,7 +443,15 @@ set -euo pipefail
 sudo install -d -m 0755 -o "$USER" -g "$USER" "${DOTNET_WEBAPI_DEPLOY_DIR}"
 ```
 
-`install -d` creates the directory, `0755` sets permissions, and the SSH user becomes owner.
+Each flag in the remote command means:
+
+| Flag | Meaning |
+| --- | --- |
+| `sudo` | Runs directory creation with elevated privileges (paths under `/opt/...` usually require root) |
+| `install -d` | Creates the directory (similar to `mkdir -p`; succeeds if it already exists) |
+| `-m 0755` | Sets directory permissions: owner can read/write/enter, others can read/enter |
+| `-o "$USER"` | Sets the directory owner to the current SSH user |
+| `-g "$USER"` | Sets the directory group to the current SSH user's group |
 
 ### 4.2 Copy only the deployment unit
 
@@ -466,28 +467,24 @@ strip_components: 5
 
 ```yaml
 env:
-  GHCR_OWNER: ${{ github.repository_owner }}
-  GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-  GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-  TAG: ${{ needs.test-and-build.outputs.tag }}
+  IMAGE: ${{ needs.test-and-build.outputs.image }}
   DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
   DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
 ```
 
-Credentials come from encrypted Secrets, the deployment tag comes from `test-and-build.outputs.tag`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists.
+The full image reference comes from `test-and-build.outputs.image`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists. Because the GHCR package is **Public**, `GHCR_USERNAME` and `GHCR_TOKEN` are not needed.
 
 ### 4.4 Run the deployment script
 
 ```bash
 set -euo pipefail
-GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
 cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
 chmod +x deploy.sh
-export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
+export IMAGE DOTNET_WEBAPI_HTTP_PORT
 ./deploy.sh
 ```
 
-`envs` selects which values enter the remote shell. The script normalizes the owner, enters the VM directory, grants execute permission, exports values to the child process, and runs `deploy.sh`.
+`envs` selects which values enter the remote shell. The script enters the VM directory, grants execute permission, exports values to the child process, and runs `deploy.sh`.
 
 ## Complete deploy script
 
@@ -495,17 +492,11 @@ export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 DOTNET_WEBAPI_HTTP_PORT="${DOTNET_WEBAPI_HTTP_PORT:-30000}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 DOTNET_WEBAPI_HTTP_PORT=${DOTNET_WEBAPI_HTTP_PORT}
 EOF
 
@@ -517,10 +508,20 @@ docker image prune -f
 
 Read the script in this order:
 
-1. Validate the environment with `set -euo pipefail` and required-variable expressions.
-2. Authenticate to GHCR through stdin.
-3. Write the runtime `.env` consumed by Compose.
-4. `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true` removes only this template's stale fixed-name proxy and API containers.
-5. Pull the exact tag, recreate the isolated Compose project, and prune dangling images.
+1. Validate the environment with `set -euo pipefail` (`-e` exits on error, `-u` fails on unset variables, `-o pipefail` fails a pipeline if any command in it fails) and required-variable expressions.
+2. Write the runtime `.env` consumed by Compose (no `docker login` is needed because the package is **Public**).
+3. `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true` removes only this template's stale fixed-name proxy and API containers (`-f` stops running containers before removing them, `>/dev/null 2>&1` silences output, and `|| true` allows a first deployment where they do not exist yet).
+4. Run `docker compose pull` for the image, then run `docker compose up -d --remove-orphans --force-recreate`:
+
+| Flag | Meaning |
+| --- | --- |
+| `up` | Creates and starts the services (containers, networks, volumes, etc.) defined in `docker-compose.yml` |
+| `-d` | **Detached mode**: runs in the background without holding the current terminal |
+| `--remove-orphans` | Deletes **orphan containers** created by an older Compose configuration whose services are no longer in the file |
+| `--force-recreate` | **Forces container recreation** even if configuration and image appear unchanged (instead of reusing the existing container) |
+
+5. Run `docker image prune -f` (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
+
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (`type=semver,pattern={{version}}`) to GHCR with no cleanup or VM deployment.
 
 Compose uses `name: cloud-native-deploy-templates-dotnet-webapi`; fixed container names and the network name support VM operations but do not replace project isolation.

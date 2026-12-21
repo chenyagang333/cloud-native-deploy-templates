@@ -78,7 +78,7 @@ name: cloud-native-deploy-templates-react-spa
 
 services:
   web:
-    image: ghcr.io/${GHCR_OWNER}/react-spa:${TAG}
+    image: ${IMAGE}
     container_name: cloud-native-deploy-templates-react-spa
     ports:
       - "${REACT_SPA_HTTP_PORT:-30001}:80"
@@ -93,7 +93,7 @@ services:
 
 - 顶层 `name` 固定 Compose 项目身份，`--remove-orphans` 因此只会处理当前项目。
 - `services.web` 创建一个名为 `web` 的服务。
-- `image` 从 GHCR 拉取镜像，并用 `.env` 中的 `${GHCR_OWNER}` 和 `${TAG}` 填值。
+- `image` 从 `.env` 读取完整镜像地址 `${IMAGE}` 并从 GHCR 拉取。
 - `container_name` 给容器固定运维名称，但它不能代替 Compose 项目名。
 
 ### 如何暴露端口和自动重启
@@ -154,38 +154,30 @@ server {
 **解决的问题：**Compose 与 `deploy.sh`需要运行值，但仓库不能提交真实密钥。
 
 ```dotenv
-GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-main-or-semver-tag
+IMAGE=ghcr.io/your-github-username-or-organization/react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 
 每行值对应一个输入：
 
-- `GHCR_OWNER`：拥有 GHCR 镜像的 GitHub 用户或组织。
-- `TAG`：要部署的分支名或完整 SemVer 镜像标签。
+- `IMAGE`：要部署的完整 GHCR 镜像地址（含仓库所有者与分支名或 SemVer 标签）。
 - `REACT_SPA_HTTP_PORT`：虚拟机宿主机端口，模板固定为 `30001`。
 
 真实值由工作流在运行时传入；`.env.example`只是安全的说明模板。
 
 ## 5. deploy.sh：更新虚拟机
 
-**解决的问题：**虚拟机必须完成身份验证、生成真实 `.env`、拉取指定镜像并安全替换容器。
+**解决的问题：**虚拟机必须生成真实 `.env`、从公开 GHCR 拉取指定镜像并安全替换容器。
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 REACT_SPA_HTTP_PORT="${REACT_SPA_HTTP_PORT:-30001}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 REACT_SPA_HTTP_PORT=${REACT_SPA_HTTP_PORT}
 EOF
 
@@ -198,22 +190,51 @@ docker image prune -f
 ### 部署前先校验
 
 - `#!/usr/bin/env bash`选择 Bash。
-- `set -euo pipefail`在命令失败、变量未设置或管道失败时立即停止。
-- `${NAME:?message}`要求凭据与镜像标签不能为空。
+- `set -euo pipefail`开启严格模式，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `-e` | 任意命令返回非零退出码（失败）时，脚本立即停止 |
+| `-u` | 引用未定义的变量时立即报错并退出，防止拼写错误导致空值继续执行 |
+| `-o pipefail` | 管道命令（如 `a \| b`）中只要有任意一段失败，整个管道就算失败 |
+
+- `${NAME:?message}`要求镜像地址不能为空。
 - `${REACT_SPA_HTTP_PORT:-30001}`只在未传入端口时使用默认值。
+- 镜像设置为公开（Public），因此不需要执行 `docker login` 或传入 `GHCR_USERNAME`、`GHCR_TOKEN`。
 
-### 登录并生成运行配置
+### 生成运行配置
 
-- `docker login`通过 stdin读取令牌，避免令牌出现在命令参数。
 - `cat > .env <<EOF`生成 Compose 使用的真实运行文件，不是修改 `.env.example`。
 
 ### 替换应用容器
 
-- `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true`只删除本模板固定名称的旧容器；第一次部署时不存在，`|| true`允许继续。
+- `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true`只删除本模板固定名称的旧容器，各参数含义：
+
+| 参数/写法 | 含义 |
+| --- | --- |
+| `rm` | 删除指定容器 |
+| `-f` | 强制删除，即使容器正在运行也会先停止再删除 |
+| `>/dev/null` | 丢弃正常输出（stdout），避免日志噪音 |
+| `2>&1` | 把错误输出（stderr）也重定向到同一位置（`/dev/null`） |
+| `\|\| true` | 即使命令失败（例如第一次部署时旧容器不存在），也返回成功状态，让脚本继续往下执行 |
+
 - 为什么不用单独的 `--force-recreate`？旧容器如果来自更早的 Compose 项目标签，它仍会占用固定名称，Compose 无法在同名位置创建新容器。
-- `docker compose pull`拉取 `${TAG}`对应的精确镜像。
-- `docker compose up -d --remove-orphans --force-recreate`在隔离项目中创建服务、清理孤儿容器并强制重建。
-- `docker image prune -f`在新容器启动后清理悬空镜像。
+- `docker compose pull`拉取 `${IMAGE}`对应的精确镜像。
+- `docker compose up -d --remove-orphans --force-recreate`创建并启动服务，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `up` | 创建并启动 `docker-compose.yml` 中定义的服务（容器、网络、卷等） |
+| `-d` | **detached 模式**，在后台运行，不占用当前终端 |
+| `--remove-orphans` | 删除**孤儿容器**——即那些在 compose 文件中已不存在、但之前由旧配置创建的容器 |
+| `--force-recreate` | **强制重新创建**容器，即使配置和镜像没有变化也会重建（而不是复用现有容器） |
+
+- `docker image prune -f`在新容器启动后清理悬空镜像，各参数含义：
+
+| 参数 | 含义 |
+| --- | --- |
+| `image prune` | 删除不再被任何容器使用、且没有标签（`<none>`）的悬空镜像 |
+| `-f` | 强制执行，不弹出交互式确认提示（适合自动化脚本） |
 
 ## 6. GitHub Actions：把全部步骤串起来
 
@@ -224,6 +245,6 @@ docker image prune -f
 1. `test-and-build`检查源码并构建镜像；Pull Request在验证后停止，推送分支可以继续发布。
 2. `deploy`创建虚拟机目录，通过 `strip_components: 4`只同步部署资源，传入运行值并调用 `deploy.sh`。
 
-Pull Request只校验源码，不发布或部署；推送到 `main`、推送 `v*` 标签及手动运行都会执行完整流程。传给虚拟机的 `TAG` 是当前分支名，或去掉 `v` 前缀后的 SemVer。
+Pull Request只校验源码，不发布或部署；推送到 `main`、推送 `v*` 标签及手动运行都会执行完整流程。传给虚拟机的 `IMAGE` 是完整镜像地址（包含当前分支名或去掉 `v` 前缀后的 SemVer）。
 
 继续阅读[流水线讲解](./pipeline)，可查看完整工作流源码并按自上而下顺序理解每一步。

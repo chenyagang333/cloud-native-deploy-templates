@@ -78,7 +78,7 @@ name: cloud-native-deploy-templates-react-spa
 
 services:
   web:
-    image: ghcr.io/${GHCR_OWNER}/react-spa:${TAG}
+    image: ${IMAGE}
     container_name: cloud-native-deploy-templates-react-spa
     ports:
       - "${REACT_SPA_HTTP_PORT:-30001}:80"
@@ -93,7 +93,7 @@ services:
 
 - `name` fixes the Compose project identity. `--remove-orphans` can therefore remove only this project's orphan containers.
 - `services.web` creates one service named `web`.
-- `image` references GHCR and inserts runtime values from `.env`: `${GHCR_OWNER}` and `${TAG}`.
+- `image` reads the full image reference `${IMAGE}` from `.env` and pulls it from GHCR.
 - `container_name` gives the Docker container a stable operational name. It does not replace the Compose project name.
 
 ### How is it exposed and restarted?
@@ -154,38 +154,30 @@ server {
 **Problem solved:** Compose and `deploy.sh` need runtime values, but secrets must not be committed.
 
 ```dotenv
-GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-main-or-semver-tag
+IMAGE=ghcr.io/your-github-username-or-organization/react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 
 Each line corresponds to one input:
 
-- `GHCR_OWNER`: GitHub user or organization that owns the GHCR image.
-- `TAG`: the branch name or complete SemVer image tag to deploy.
+- `IMAGE`: the full GHCR image reference to deploy (including owner and branch or SemVer tag).
 - `REACT_SPA_HTTP_PORT`: the VM host port, fixed at `30001` by the template.
 
 The workflow supplies real values at runtime; `.env.example` is a safe documentation template.
 
 ## 5. deploy.sh: update the VM
 
-**Problem solved:** the VM must authenticate, create its actual `.env`, pull one exact image, and replace the running container safely.
+**Problem solved:** the VM must create its actual `.env`, pull one exact public image without credentials, and replace the running container safely.
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 REACT_SPA_HTTP_PORT="${REACT_SPA_HTTP_PORT:-30001}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 REACT_SPA_HTTP_PORT=${REACT_SPA_HTTP_PORT}
 EOF
 
@@ -198,22 +190,51 @@ docker image prune -f
 ### Stop on invalid deployment
 
 - `#!/usr/bin/env bash` selects Bash.
-- `set -euo pipefail` stops on a command failure, an unset variable, or a failed pipeline.
-- `${NAME:?message}` rejects a missing required credential or tag.
+- `set -euo pipefail` enables strict mode. Each flag means:
+
+| Flag | Meaning |
+| --- | --- |
+| `-e` | Stop the script immediately if any command exits with a non-zero status (failure) |
+| `-u` | Treat unset variables as an error and exit immediately, preventing typos from becoming empty values |
+| `-o pipefail` | Make a pipeline (such as `a \| b`) fail if any command inside it fails |
+
+- `${NAME:?message}` rejects a missing image reference.
 - `${REACT_SPA_HTTP_PORT:-30001}` is an explicit safe default.
+- Because the GHCR packages are **Public**, no `docker login`, `GHCR_USERNAME`, or `GHCR_TOKEN` is required.
 
-### Authenticate and create runtime configuration
+### Create runtime configuration
 
-- `docker login` reads the token from stdin so it does not appear in command arguments.
 - `cat > .env <<EOF` writes the values used by Compose; this generated file is not the example file.
 
 ### Replace the application
 
-- `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true` removes only this template's stale fixed-name container. `|| true` allows a first deployment where it does not yet exist.
+- `docker rm -f cloud-native-deploy-templates-react-spa >/dev/null 2>&1 || true` removes only this template's stale fixed-name container:
+
+| Flag / Syntax | Meaning |
+| --- | --- |
+| `rm` | Removes the specified container |
+| `-f` | Force removal, stopping a running container before deleting it |
+| `>/dev/null` | Discards normal output (stdout) to keep logs clean |
+| `2>&1` | Redirects error output (stderr) to the same destination (`/dev/null`) |
+| `\|\| true` | Always succeeds even if the container does not exist yet (for example, on the first deployment) |
+
 - Why is this before Compose? `--force-recreate` cannot reuse a fixed name while a stale container from an older project label still owns it.
-- `docker compose pull` downloads the exact `${TAG}` image.
-- `docker compose up -d --remove-orphans --force-recreate` creates the isolated service, removes only its orphans, and forces replacement.
-- `docker image prune -f` cleans dangling images after the new container starts.
+- `docker compose pull` downloads the exact `${IMAGE}` image.
+- `docker compose up -d --remove-orphans --force-recreate` creates and starts the service:
+
+| Flag | Meaning |
+| --- | --- |
+| `up` | Creates and starts the services (containers, networks, volumes, etc.) defined in `docker-compose.yml` |
+| `-d` | **Detached mode**: runs in the background without holding the current terminal |
+| `--remove-orphans` | Deletes **orphan containers** created by an older Compose configuration whose services are no longer in the file |
+| `--force-recreate` | **Forces container recreation** even if configuration and image appear unchanged (instead of reusing the existing container) |
+
+- `docker image prune -f` cleans dangling images after the new container starts:
+
+| Flag | Meaning |
+| --- | --- |
+| `image prune` | Deletes unused, untagged (`<none>`) dangling images |
+| `-f` | Runs without prompting for interactive confirmation (safe for automated scripts) |
 
 ## 6. GitHub Actions workflow: connect everything
 
@@ -224,6 +245,6 @@ The workflow in `.github/workflows/react-spa-vm-docker.yml` has two jobs:
 1. `test-and-build` checks the source and builds the image. Pull requests stop after validation; pushes may publish.
 2. `deploy` prepares the VM, copies only the deployment unit with `strip_components: 4`, exports runtime values, and calls `deploy.sh`.
 
-Pull requests validate the source but do not publish or deploy. Pushes to `main`, `v*` tag pushes, and manual dispatch run both jobs. The `TAG` passed to the VM is the current branch name or the SemVer without the `v` prefix.
+Pull requests validate the source but do not publish or deploy. Pushes to `main`, `v*` tag pushes, and manual dispatch run both jobs. The `IMAGE` passed to the VM is the full image reference containing the current branch name or the SemVer without the `v` prefix.
 
 Continue with the [Pipeline Guide](./pipeline) for the complete workflow source and its top-to-bottom execution explanation.

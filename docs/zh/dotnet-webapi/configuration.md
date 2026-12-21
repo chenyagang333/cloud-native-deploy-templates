@@ -18,8 +18,8 @@
 > **先准备这些值，再逐个添加 Secret：**
 >
 > - `VM_SSH_KEY`：先完成 [SSH 密钥生成与上传](#ssh-key)。
-> - `GHCR_USERNAME` 和 `GHCR_TOKEN`：先完成 [创建读取 GHCR 的 PAT](#create-ghcr-pat)。
 > - `VM_HOST`、`VM_USER` 和 `VM_SSH_PORT`：从虚拟机的 IP、登录用户名和 SSH 配置中获取。
+> - 本模板的 GHCR 镜像为公开（Public），虚拟机拉取镜像**不需要**配置 `GHCR_USERNAME` 或 `GHCR_TOKEN`。
 
 | Secret | 用途 |
 |---|---|
@@ -27,8 +27,6 @@
 | `VM_USER` | SSH 用户名 |
 | `VM_SSH_PORT` | SSH 端口，通常为 `22` |
 | `VM_SSH_KEY` | 私钥全文 |
-| `GHCR_USERNAME` | GitHub 用户名或组织名 |
-| `GHCR_TOKEN` | 具有 `read:packages` 的 PAT |
 
 <a id="ssh-key"></a>
 ### SSH 密钥
@@ -70,39 +68,17 @@ Get-Content .\deploy-vm-key.pub | ssh <用户>@<虚拟机IP> "mkdir -p ~/.ssh &&
 
 私钥是 `deploy-vm-key`，公钥是 `deploy-vm-key.pub`。公钥可上传到云控制台或追加到虚拟机 `~/.ssh/authorized_keys`；私钥只保存到 `VM_SSH_KEY`。
 
-<a id="create-ghcr-pat"></a>
-### 创建读取 GHCR 的 PAT
+<a id="public-ghcr-package"></a>
+### 将 GHCR 包设置为公开（Public）
 
-小白或个人项目推荐创建 Classic PAT：
+GitHub Actions 首次推送新镜像到 GHCR 时，默认可见性为 Private。请执行一次以下设置，让虚拟机和所有用户都可以无需密钥直接拉取：
 
-1. 登录 GitHub。
-2. 点击右上角头像。
-3. 打开 **Settings**。
-4. 左侧点击 **Developer settings**。
-5. 点击 **Personal access tokens**。
-6. 点击 **Tokens (classic)**。
-7. 点击 **Generate new token**，再选择 **Generate new token (classic)**。
-8. 名称填写 `vm-ghcr-read` 等容易识别的名称。
-9. 建议设置过期时间，生产虚拟机不要使用永久有效令牌。
-10. 只勾选 `read:packages`。
-11. 点击 **Generate token**。
-12. 立即复制令牌，并保存到 GitHub Secret `GHCR_TOKEN`。令牌只显示一次。
-
-GitHub 用户名填写到 `GHCR_USERNAME`。
-
-不要把 PAT 写入仓库、Docker Compose、`.env`、截图或聊天记录。
-
-然后保存到 GitHub 仓库：
-
-1. 打开当前仓库。
-2. 点击 **Settings**。
-3. 点击 **Secrets and variables**。
-4. 点击 **Actions**。
-5. 打开 **Secrets** 标签页。
-6. 点击 **New repository secret**。
-7. 名称填写 `GHCR_TOKEN`。
-8. 在 **Secret** 中粘贴 PAT。
-9. 点击 **Add secret**。
+1. 登录 GitHub，进入你的个人主页或组织主页。
+2. 点击 **Packages**，找到 `dotnet-webapi`。
+3. 点击右侧 **Package settings**。
+4. 在页面底部的 **Danger Zone** 中，点击 **Change visibility**。
+5. 选择 **Public** 并确认。
+6. 同时在 **Manage Actions access** 中确保当前仓库拥有 **Admin** 权限，以便分支构建前清理旧 `main` 标签。
 
 ## Docker 与虚拟机
 

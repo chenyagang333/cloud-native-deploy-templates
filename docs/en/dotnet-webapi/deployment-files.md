@@ -90,7 +90,7 @@ name: cloud-native-deploy-templates-dotnet-webapi
 
 services:
   api:
-    image: ghcr.io/${GHCR_OWNER}/dotnet-webapi:${TAG}
+    image: ${IMAGE}
     container_name: cloud-native-deploy-templates-dotnet-webapi
     restart: unless-stopped
     networks:
@@ -178,38 +178,30 @@ server {
 ## 4. .env.example: learn the inputs
 
 ```dotenv
-GHCR_OWNER=your-github-username-or-organization
-TAG=replace-with-main-or-semver-tag
+IMAGE=ghcr.io/your-github-username-or-organization/dotnet-webapi:main
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
 Each value has one purpose:
 
-- `GHCR_OWNER`: GitHub user or organization that owns the API image.
-- `TAG`: the current branch name or complete SemVer image tag.
+- `IMAGE`: the full API image reference to deploy (including owner and branch or SemVer tag).
 - `DOTNET_WEBAPI_HTTP_PORT`: the public VM port, fixed at `30000` for this template.
 
 The workflow supplies real values; this file is a safe documentation template.
 
 ## 5. deploy.sh: replace both containers safely
 
-**Problem solved:** the VM must authenticate, create the real `.env`, pull one exact API image, and migrate old fixed-name containers without touching another template.
+**Problem solved:** the VM must create the real `.env`, pull one exact public API image without credentials, and migrate old fixed-name containers without touching another template.
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
-GHCR_OWNER="${GHCR_OWNER:?GHCR_OWNER is required}"
-GHCR_USERNAME="${GHCR_USERNAME:?GHCR_USERNAME is required}"
-GHCR_TOKEN="${GHCR_TOKEN:?GHCR_TOKEN is required}"
-TAG="${TAG:?TAG is required}"
+IMAGE="${IMAGE:?IMAGE is required}"
 DOTNET_WEBAPI_HTTP_PORT="${DOTNET_WEBAPI_HTTP_PORT:-30000}"
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
-
 cat > .env <<EOF
-GHCR_OWNER=${GHCR_OWNER}
-TAG=${TAG}
+IMAGE=${IMAGE}
 DOTNET_WEBAPI_HTTP_PORT=${DOTNET_WEBAPI_HTTP_PORT}
 EOF
 
@@ -219,13 +211,20 @@ docker compose up -d --remove-orphans --force-recreate
 docker image prune -f
 ```
 
-### Validate and authenticate
+### Validate inputs
 
 - `#!/usr/bin/env bash` selects Bash.
-- `set -euo pipefail` stops the deployment on an error, unset variable, or failed pipeline.
-- `${NAME:?message}` rejects missing credentials or image tags.
+- `set -euo pipefail` enables strict mode. Each flag means:
+
+| Flag | Meaning |
+| --- | --- |
+| `-e` | Stop the script immediately if any command exits with a non-zero status (failure) |
+| `-u` | Treat unset variables as an error and exit immediately, preventing typos from becoming empty values |
+| `-o pipefail` | Make a pipeline (such as `a \| b`) fail if any command inside it fails |
+
+- `${NAME:?message}` rejects a missing image reference.
 - `${DOTNET_WEBAPI_HTTP_PORT:-30000}` supplies the template default.
-- `docker login` receives the token through stdin.
+- Because the GHCR packages are **Public**, no `docker login`, `GHCR_USERNAME`, or `GHCR_TOKEN` is required.
 
 ### Prepare runtime values
 
@@ -234,11 +233,33 @@ docker image prune -f
 
 ### Replace the services
 
-- `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true` removes only this template's fixed-name containers. `|| true` permits a first deployment.
+- `docker rm -f cloud-native-deploy-templates-dotnet-webapi-proxy cloud-native-deploy-templates-dotnet-webapi >/dev/null 2>&1 || true` removes only this template's fixed-name containers:
+
+| Flag / Syntax | Meaning |
+| --- | --- |
+| `rm` | Removes the specified containers |
+| `-f` | Force removal, stopping a running container before deleting it |
+| `>/dev/null` | Discards normal output (stdout) to keep logs clean |
+| `2>&1` | Redirects error output (stderr) to the same destination (`/dev/null`) |
+| `\|\| true` | Always succeeds even if the container does not exist yet (for example, on the first deployment) |
+
 - This cleanup is required for migration from an older Compose project label because `--force-recreate` cannot create a new container while the old one owns the same fixed name.
-- `docker compose pull` downloads the exact `${TAG}` image.
-- `docker compose up -d --remove-orphans --force-recreate` creates the isolated project, cleans its own orphans, and forces replacement.
-- `docker image prune -f` removes dangling images.
+- `docker compose pull` downloads the exact `${IMAGE}` image.
+- `docker compose up -d --remove-orphans --force-recreate` creates and starts the services:
+
+| Flag | Meaning |
+| --- | --- |
+| `up` | Creates and starts the services (containers, networks, volumes, etc.) defined in `docker-compose.yml` |
+| `-d` | **Detached mode**: runs in the background without holding the current terminal |
+| `--remove-orphans` | Deletes **orphan containers** created by an older Compose configuration whose services are no longer in the file |
+| `--force-recreate` | **Forces container recreation** even if configuration and image appear unchanged (instead of reusing the existing container) |
+
+- `docker image prune -f` cleans up dangling images:
+
+| Flag | Meaning |
+| --- | --- |
+| `image prune` | Deletes unused, untagged (`<none>`) dangling images |
+| `-f` | Runs without prompting for interactive confirmation (safe for automated scripts) |
 
 ## 6. GitHub Actions workflow: connect everything
 

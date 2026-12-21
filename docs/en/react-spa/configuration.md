@@ -18,8 +18,8 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 > **Prepare these values before creating the secrets:**
 >
 > - `VM_SSH_KEY`: complete [SSH key creation and upload](#ssh-key) first.
-> - `GHCR_USERNAME` and `GHCR_TOKEN`: complete [PAT creation](#create-ghcr-pat) first.
 > - `VM_HOST`, `VM_USER`, and `VM_SSH_PORT`: get them from the VM IP, login username, and SSH configuration.
+> - This template's GHCR images are **Public**, so the VM does **not** need `GHCR_USERNAME` or `GHCR_TOKEN` to pull images.
 
 | Secret | Purpose |
 |---|---|
@@ -27,8 +27,6 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 | `VM_USER` | SSH username |
 | `VM_SSH_PORT` | SSH port, usually `22` |
 | `VM_SSH_KEY` | Private SSH key |
-| `GHCR_USERNAME` | GitHub username or organization |
-| `GHCR_TOKEN` | PAT with `read:packages` |
 
 <a id="ssh-key"></a>
 ### SSH Key
@@ -67,34 +65,17 @@ Get-Content .\deploy-vm-key.pub | ssh <username>@<VM_HOST> "mkdir -p ~/.ssh && c
 
 Store the private key in `VM_SSH_KEY`. Upload the public key through the cloud console or append it to `~/.ssh/authorized_keys`.
 
-<a id="create-ghcr-pat"></a>
-### Create the GHCR Personal Access Token
+<a id="public-ghcr-package"></a>
+### Set the GHCR Package Visibility to Public
 
-Use a Classic PAT for this template:
+GitHub creates newly pushed GHCR packages as Private by default. Change the visibility once so the VM and all users can pull without credentials:
 
-1. Sign in to GitHub.
-2. Click the profile picture in the top-right corner.
-3. Open **Settings**.
-4. Open **Developer settings** in the left sidebar.
-5. Open **Personal access tokens**.
-6. Open **Tokens (classic)**.
-7. Click **Generate new token**, then **Generate new token (classic)**.
-8. Name it `vm-ghcr-read`.
-9. Set an expiration date.
-10. Select only `read:packages`.
-11. Generate the token and copy it immediately.
-12. Save the token as the `GHCR_TOKEN` repository secret.
-
-The corresponding GitHub username or organization owner is `GHCR_USERNAME`.
-
-Save the PAT as a repository secret:
-
-1. Open the repository.
-2. Open **Settings** > **Secrets and variables** > **Actions**.
-3. Open **Secrets**.
-4. Click **New repository secret**.
-5. Use `GHCR_TOKEN` as the secret name.
-6. Paste the PAT and click **Add secret**.
+1. Sign in to GitHub and open your user or organization profile.
+2. Open **Packages** and select `react-spa`.
+3. Click **Package settings**.
+4. Under **Danger Zone**, click **Change visibility**.
+5. Choose **Public** and confirm.
+6. Also ensure the current repository has **Admin** access under **Manage Actions access** so branch builds can clean up the old `main` tag.
 
 ## Docker and VM
 

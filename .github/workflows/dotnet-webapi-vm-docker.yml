@@ -7,8 +7,6 @@ on:
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
   push:
     branches: [main]
-    tags:
-      - "v*"
     paths:
       - "src/dotnet-webapi/**"
       - ".github/workflows/dotnet-webapi-vm-docker.yml"
@@ -28,7 +26,7 @@ jobs:
       group: ghcr-${{ github.repository }}-dotnet-webapi
       cancel-in-progress: false
     outputs:
-      tag: ${{ steps.deployment-tag.outputs.value }}
+      image: ${{ steps.deployment-image.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - name: Set lowercase GHCR owner
@@ -61,15 +59,13 @@ jobs:
           images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/dotnet-webapi
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-      - name: Set deployment tag
-        id: deployment-tag
+      - name: Set deployment image
+        id: deployment-image
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
+          echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -113,10 +109,7 @@ jobs:
       - name: Deploy API
         uses: appleboy/ssh-action@v1.2.5
         env:
-          GHCR_OWNER: ${{ github.repository_owner }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          TAG: ${{ needs.test-and-build.outputs.tag }}
+          IMAGE: ${{ needs.test-and-build.outputs.image }}
           DOTNET_WEBAPI_HTTP_PORT: ${{ vars.DOTNET_WEBAPI_HTTP_PORT || '30000' }}
           DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
         with:
@@ -124,11 +117,10 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           port: ${{ secrets.VM_SSH_PORT || 22 }}
-          envs: GHCR_OWNER,GHCR_USERNAME,GHCR_TOKEN,TAG,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
+          envs: IMAGE,DOTNET_WEBAPI_HTTP_PORT,DOTNET_WEBAPI_DEPLOY_DIR
           script: |
             set -euo pipefail
-            GHCR_OWNER="$(echo "${GHCR_OWNER}" | tr '[:upper:]' '[:lower:]')"
             cd "${DOTNET_WEBAPI_DEPLOY_DIR}"
             chmod +x deploy.sh
-            export GHCR_OWNER GHCR_USERNAME GHCR_TOKEN TAG DOTNET_WEBAPI_HTTP_PORT
+            export IMAGE DOTNET_WEBAPI_HTTP_PORT
             ./deploy.sh
