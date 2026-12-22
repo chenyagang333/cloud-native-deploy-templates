@@ -4,8 +4,8 @@
 
 ```text
 发布过程：
-React 源码 -> Dockerfile -> 容器镜像 -> GitHub Actions -> GHCR
-GHCR -> deploy.sh -> 虚拟机 -> docker-compose.yml -> Nginx 容器
+React 源码 -> Dockerfile -> 容器镜像 -> GitHub Actions -> Docker Hub
+Docker Hub -> deploy.sh -> 虚拟机 -> docker-compose.yml -> Nginx 容器
 
 请求过程：
 浏览器 -> 虚拟机端口 30001 -> Nginx 容器 -> 静态文件
@@ -93,7 +93,7 @@ services:
 
 - 顶层 `name` 固定 Compose 项目身份，`--remove-orphans` 因此只会处理当前项目。
 - `services.web` 创建一个名为 `web` 的服务。
-- `image` 从 `.env` 读取完整镜像地址 `${IMAGE}` 并从 GHCR 拉取。
+- `image` 从 `.env` 读取完整镜像地址 `${IMAGE}` 并从 Docker Hub 拉取。
 - `container_name` 给容器固定运维名称，但它不能代替 Compose 项目名。
 
 ### 如何暴露端口和自动重启
@@ -154,20 +154,20 @@ server {
 **解决的问题：**Compose 与 `deploy.sh`需要运行值，但仓库不能提交真实密钥。
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-react-spa:main
+IMAGE=your-dockerhub-username/cloud-native-deploy-templates-react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 
 每行值对应一个输入：
 
-- `IMAGE`：要部署的完整 GHCR 镜像地址（含仓库所有者与分支名或 SemVer 标签）。
+- `IMAGE`：要部署的完整 Docker Hub 镜像地址（含用户名与分支名或 SemVer 标签）。
 - `REACT_SPA_HTTP_PORT`：虚拟机宿主机端口，模板固定为 `30001`。
 
 真实值由工作流在运行时传入；`.env.example`只是安全的说明模板。
 
 ## 5. deploy.sh：更新虚拟机
 
-**解决的问题：**虚拟机必须生成真实 `.env`、从公开 GHCR 拉取指定镜像并安全替换容器。
+**解决的问题：**虚拟机必须生成真实 `.env`、从公开 Docker Hub 拉取指定镜像并安全替换容器。
 
 ```bash
 #!/usr/bin/env bash
@@ -200,7 +200,7 @@ docker image prune -f
 
 - `${NAME:?message}`要求镜像地址不能为空。
 - `${REACT_SPA_HTTP_PORT:-30001}`只在未传入端口时使用默认值。
-- 镜像设置为公开（Public），因此不需要执行 `docker login` 或传入 `GHCR_USERNAME`、`GHCR_TOKEN`。
+- 镜像设置为公开（Public），因此虚拟机不需要执行 `docker login` 或传入 Docker Hub 凭据。
 
 ### 生成运行配置
 

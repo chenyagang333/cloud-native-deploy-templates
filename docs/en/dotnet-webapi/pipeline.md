@@ -11,7 +11,7 @@ Push or manual run
   -> restore and build API
   -> build API image
   -> clean only the current branch tag
-  -> publish branch or SemVer tag to GHCR
+  -> publish branch or SemVer tag to Docker Hub
   -> SSH prepare VM
   -> SCP deployment files
   -> run deploy.sh
@@ -23,10 +23,10 @@ Browser -> VM port 30000 -> Nginx proxy -> API container port 8080
 | Stage | Runs on | Input | Output |
 |---|---|---|---|
 | Validate | GitHub runner | `Api.csproj` | successful Release build |
-| Publish | GitHub runner | API Docker build context | current branch or SemVer image in GHCR |
+| Publish | GitHub runner | API Docker build context | current branch or SemVer image in Docker Hub |
 | Prepare VM | GitHub runner via SSH | VM path variable | deployment directory |
 | Sync | GitHub runner via SCP | Compose, Nginx, environment, script | runtime files on the VM |
-| Deploy | VM shell | GHCR values, tag, host port | API and Nginx containers |
+| Deploy | VM shell | image reference, tag, host port | API and Nginx containers |
 
 ## Complete workflow
 
@@ -47,42 +47,40 @@ on:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  GHCR_REGISTRY: ghcr.io
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
     concurrency:
-      group: ghcr-${{ github.repository }}-dotnet-webapi
+      group: dockerhub-${{ github.repository }}-dotnet-webapi
       cancel-in-progress: false
     outputs:
       image: ${{ steps.deployment-image.outputs.value }}
     steps:
       - uses: actions/checkout@v7
-      - name: Set lowercase GHCR owner
-        run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
       - run: dotnet restore src/dotnet-webapi/Api/Api.csproj
       - run: dotnet build src/dotnet-webapi/Api/Api.csproj --configuration Release --no-restore
       - uses: docker/setup-buildx-action@v4.4.1
-      - name: Login to GHCR
+      - name: Login to Docker Hub
         uses: docker/login-action@v4.2.0
         with:
-          registry: ${{ env.GHCR_REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Set image tag branch
+        id: image-tag
+        env:
+          RAW_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: echo "value=$(printf '%s' "$RAW_BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/' | cut -c1-128)" >> "$GITHUB_OUTPUT"
       - name: Generate image metadata
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-dotnet-webapi
+          images: ${{ vars.DOCKERHUB_USERNAME }}/cloud-native-deploy-templates-dotnet-webapi
           tags: |
-            type=ref,event=branch
+            type=raw,value=${{ steps.image-tag.outputs.value }}
       - name: Set deployment image
         id: deployment-image
         env:
@@ -100,15 +98,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Cleanup old GHCR images
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          package: cloud-native-deploy-templates-dotnet-webapi
-          delete-untagged: true
-          validate: true
-          dry-run: false
 
   deploy:
     needs: test-and-build
@@ -221,19 +210,9 @@ Pull requests run validation and image build, while publication and VM deploymen
 ```yaml
 permissions:
   contents: read
-  packages: write
 ```
 
-`contents: read` lets `actions/checkout` read the repository. `packages: write` permits image publication to GitHub Container Registry (GHCR).
-
-```yaml
-env:
-  GHCR_REGISTRY: ghcr.io
-```
-
-Top-level `env` is available to the whole workflow. Login and image metadata reuse `env.GHCR_REGISTRY` instead of duplicating `ghcr.io`.
-
-After uploading the new image, the VM workflow performs real GHCR cleanup with `dataaxiom/ghcr-cleanup-action@v1`. It has `dry-run: false`, so eligible untagged images are deleted. The release workflow does not run cleanup because SemVer images must be retained.
+`contents: read` lets `actions/checkout` read the repository. Docker Hub authentication uses repository configuration (`vars.DOCKERHUB_USERNAME` and `secrets.DOCKERHUB_TOKEN`), so `packages: write` is not required.
 
 ## 3. The `test-and-build` job
 
@@ -248,13 +227,13 @@ jobs:
 - `test-and-build` is a job ID. The deployment job later refers to it with `needs`.
 - `runs-on` selects a GitHub-hosted Ubuntu runner.
 - `steps` run sequentially from top to bottom.
-- `concurrency.group` gives this application a single GHCR build/deployment cleanup queue, so two runs cannot race against the same package tags.
+- `concurrency.group` gives this application a single Docker Hub build/push queue, so two runs cannot race against the same tags.
 - `cancel-in-progress: false` lets the active run finish instead of cancelling it when a new run starts.
 - `outputs.image` publishes `steps.deployment-image.outputs.value` to the later `deploy` job.
 
 ```yaml
 concurrency:
-  group: ghcr-${{ github.repository }}-dotnet-webapi
+  group: dockerhub-${{ github.repository }}-dotnet-webapi
   cancel-in-progress: false
 outputs:
   image: ${{ steps.deployment-image.outputs.value }}
@@ -275,20 +254,7 @@ outputs:
 
 `uses` calls a published Action. Checkout downloads the selected repository commit to the runner. `@v7` pins the Action major version.
 
-### 3.2 Normalize the GHCR owner
-
-```yaml
-- name: Set lowercase GHCR owner
-  run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-```
-
-- `name` supplies a readable log title.
-- `run` executes Bash.
-- GitHub expands the repository owner.
-- `tr` converts it to lowercase because GHCR image repository names must be lowercase.
-- Appending `GHCR_OWNER=...` to `$GITHUB_ENV` makes it available to later steps in the same job.
-
-### 3.3 Install .NET
+### 3.2 Install .NET
 
 ```yaml
 - uses: actions/setup-dotnet@v6
@@ -298,7 +264,7 @@ outputs:
 
 `with` configures the Action. The selected SDK is .NET 10, allowing the latest patch in that release line.
 
-### 3.5 Restore and build
+### 3.3 Restore and build
 
 ```yaml
 - run: dotnet restore src/dotnet-webapi/Api/Api.csproj
@@ -307,7 +273,7 @@ outputs:
 
 Restore downloads NuGet dependencies for the concrete project. Build compiles it in Release mode. `--no-restore` avoids repeating the previous step and ensures dependency restoration remains explicit.
 
-### 3.6 Prepare Buildx
+### 3.4 Prepare Buildx
 
 ```yaml
 - uses: docker/setup-buildx-action@v4.4.1
@@ -315,42 +281,56 @@ Restore downloads NuGet dependencies for the concrete project. Build compiles it
 
 This configures a BuildKit-capable builder for the later image build.
 
-### 3.6 Log in to GHCR
+### 3.5 Log in to Docker Hub
 
 ```yaml
-- name: Login to GHCR
+- name: Login to Docker Hub
   uses: docker/login-action@v4.2.0
   with:
-    registry: ${{ env.GHCR_REGISTRY }}
-    username: ${{ github.actor }}
-    password: ${{ secrets.GITHUB_TOKEN }}
+    username: ${{ vars.DOCKERHUB_USERNAME }}
+    password: ${{ secrets.DOCKERHUB_TOKEN }}
 ```
 
-- `registry` reads `ghcr.io` from the workflow environment.
-- `username` is the event actor.
-- `password` uses GitHub's temporary token, not a token committed to the repository.
+- `registry` is omitted so `docker/login-action` defaults to Docker Hub (`docker.io`).
+- <span v-pre>`username: ${{ vars.DOCKERHUB_USERNAME }}`</span> reads the Docker Hub username from repository **Variables** (not Secrets) so that the full image reference passed through `outputs.image` is not masked or dropped by GitHub Actions.
+- <span v-pre>`password: ${{ secrets.DOCKERHUB_TOKEN }}`</span> reads the Docker Hub Personal Access Token from repository **Secrets**.
 
 ### 3.8 Generate image metadata
+
+First, resolve the branch name for the Docker image tag across all three events:
+
+```yaml
+- name: Set image tag branch
+  id: image-tag
+  env:
+    RAW_BRANCH: ${{ github.base_ref || github.ref_name }}
+  run: echo "value=$(printf '%s' "$RAW_BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/' | cut -c1-128)" >> "$GITHUB_OUTPUT"
+```
+
+- `- name: Set image tag branch` names the step that computes the image tag branch.
+- `id: image-tag` exposes the step output as `steps.image-tag.outputs.value`.
+- `env:` passes the raw branch name into the shell safely instead of interpolating GitHub expressions directly inside `run:`:
+  - <span v-pre>`RAW_BRANCH: ${{ github.base_ref || github.ref_name }}`</span> selects `github.base_ref` (the target branch, for example `main`) on `pull_request` events; when `base_ref` is empty (`push` or `workflow_dispatch`), it falls back to `github.ref_name` (the pushed or selected branch).
+- `run:` formats the branch name into a valid Docker tag and appends it to `$GITHUB_OUTPUT`:
+  - `printf '%s' "$RAW_BRANCH"` prints the branch name verbatim without adding a trailing newline.
+  - `sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/'` replaces any character not allowed in Docker tags (such as `/`) with `-`, and replaces an invalid leading character (such as `.` or `-`) with `_`.
+  - `cut -c1-128` truncates the result to at most 128 characters, matching the Docker tag length limit.
+  - `echo "value=..." >> "$GITHUB_OUTPUT"` writes the sanitized tag name to the step output for `docker/metadata-action`.
 
 ```yaml
 - name: Generate image metadata
   id: meta
   uses: docker/metadata-action@v6.2.0
+  with:
+    images: ${{ vars.DOCKERHUB_USERNAME }}/cloud-native-deploy-templates-dotnet-webapi
+    tags: |
+      type=raw,value=${{ steps.image-tag.outputs.value }}
 ```
 
-`id: meta` lets later steps reference `steps.meta.outputs.tags` and `steps.meta.outputs.labels`.
-
-```yaml
-tags: |
-  type=ref,event=branch
-  type=semver,pattern={{version}}
-```
-
+- `id: meta` lets later steps reference `steps.meta.outputs.tags` and `steps.meta.outputs.labels`.
+- `images:` sets the full Docker Hub repository name using `vars.DOCKERHUB_USERNAME`.
 - `tags: |` declares a multiline value named `tags`. The `|` tells YAML to preserve the following indented lines as literal text; each line is one tag-generation rule passed to `docker/metadata-action`.
-- `type=ref,event=branch` is the first rule. `type=ref` uses GitHub's current ref, and `event=branch` limits this rule to branch events. A push to `main` therefore generates the image tag `main`; if a branch name contains `/`, Docker replaces it with `-` because `/` is not allowed in image tags.
-- <span v-pre>`type=semver,pattern={{version}}`</span> is the second rule. `type=semver` recognizes a semantic-version tag, and <span v-pre>`pattern={{version}}`</span> generates the full normalized version without the leading `v`. A `v1.2.3` tag therefore generates `1.2.3`.
-- Pull requests do not publish an image. Branch builds maintain `main`, while formal tag builds maintain only the corresponding SemVer tag.
-- Each `on.push` event evaluates only the **current pushed ref** (`github.ref`) and does not scan historical commit tags: pushing `main` produces `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:main`, and pushing `v1.2.3` produces `ghcr.io/<owner>/cloud-native-deploy-templates-dotnet-webapi:1.2.3`.
+- <span v-pre>`type=raw,value=${{ steps.image-tag.outputs.value }}`</span> uses the exact sanitized branch name resolved in the previous step as the Docker image tag across `pull_request` (target branch), `push` (pushed branch), and `workflow_dispatch` (selected branch). Neither commit-SHA nor `latest` tags are added.
 - `steps.meta.outputs.labels` is a multiline `key=value` string of **OCI** (Open Container Initiative) image metadata labels—such as `org.opencontainers.image.revision`, `org.opencontainers.image.source`, and `org.opencontainers.image.version`—so the image can be traced back to its commit and repository.
 
 #### 3.8.1 Set the deployment image
@@ -392,53 +372,11 @@ tags: |
 
 - `context` defines what Docker may copy into the build.
 - `file` selects the template's Dockerfile.
-- `push: true` pushes the image to GHCR after build (for both pull requests and pushes).
+- `push: true` pushes the image to Docker Hub after build (for both pull requests and pushes).
 - `tags` and `labels` come from the metadata step (`steps.meta.outputs.tags` is a multiline list of full image references; `steps.meta.outputs.labels` is a multiline `key=value` list of OCI metadata labels).
 - `cache-from: type=gha` and `cache-to: type=gha,mode=max` store Docker build-layer cache in the **GHA** (GitHub Actions) cache service; `mode=max` caches intermediate build stages to speed up later builds.
 
-### 3.10 Delete old GHCR images
-
-```yaml
-- name: Cleanup old GHCR images
-  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-  uses: dataaxiom/ghcr-cleanup-action@v1
-  with:
-    token: ${{ secrets.GITHUB_TOKEN }}
-    package: cloud-native-deploy-templates-dotnet-webapi
-    delete-untagged: true
-    validate: true
-    dry-run: false
-```
-
-Line-by-line:
-
-- `- name: Cleanup old GHCR images` defines the displayed cleanup step name.
-- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` means this step runs only after a push or manual run; pull requests do not mutate GHCR.
-- `uses: dataaxiom/ghcr-cleanup-action@v1` selects the cleanup Action.
-- `with:` starts the Action input block.
-- <span v-pre>`token: ${{ secrets.GITHUB_TOKEN }}`</span> supplies the workflow's GitHub token to the GHCR registry and Package API.
-- `package: cloud-native-deploy-templates-dotnet-webapi` limits cleanup to this template's container package.
-- `delete-untagged: true` selects Package Versions that have no Docker tag.
-- `validate: true` performs an informational post-run check that every multi-architecture image still has its platform manifests. It warns but does not automatically repair missing manifests.
-- `dry-run: false` performs real deletion. The workflow logs and Job Summary report the deleted count and digests.
-
-`actions/delete-package-versions@v5` can delete an old Package Version by one simple untagged rule. `dataaxiom/ghcr-cleanup-action@v1` understands tags, manifest indexes, platform manifests, and referrers; it only stages Package Versions for deletion after applying the configured rules.
-
-These are different objects: a Docker tag is a name such as `main`; a GHCR Package Version is a registry/package record; an OCI Image Index is a multi-platform manifest; platform manifests are `linux/amd64` and `linux/arm64` children; attestations and cosign records are referrers associated with an image. A tag, or a tag on the index, should not be confused with the untagged UI rows created for child or referrer objects.
-
-After the new upload, `main` points to the new index and the previous `main` index becomes untagged. The cleanup Action removes that old untagged image while protecting current tags and child manifests referenced by valid indexes. When a multi-architecture index is selected for deletion, its child platform images and referrers are included according to the Action's relationship logic. `validate: true` only checks completeness; it does not repair partial images. Do not enable `delete-ghost-images`, `delete-partial-images`, or `delete-orphaned-images` unless their separate behavior is explicitly needed.
-
-| Option | Difference |
-| --- | --- |
-| `delete-tags` | Deletes matching Docker tags. Removing a tag from an image that still has another tag unlinks only that tag. |
-| `exclude-tags` | Always protects matching tags and their associated whole images, ahead of other rules. |
-| `keep-n-tagged` | Keeps the newest N tagged images and can be restricted with `delete-tags` or `exclude-tags`. |
-| `keep-n-untagged` | Keeps the newest N untagged images, whereas `delete-untagged: true` deletes all selected untagged images. |
-| `dry-run` | With `false`, deletes the staged versions. The Job Summary and logs show deleted count and digests. |
-
-The workflow's existing concurrency group serializes this package's build and cleanup step. The cleanup step is in the build job after the Build and push step, so the new `main` tag has been applied and the previous index becomes untagged before cleanup runs. No separate cleanup job is needed. Release and VM workflows use separate packages, so their cleanup operations do not compete for the same package.
-
-Package deletion requires `permissions: packages: write` in the workflow. The package owner must also grant this repository **Admin** under **Package Settings → Manage Actions access**. For this same-repository package, a PAT is not required; a classic PAT with `write:packages` and `delete:packages` is needed only for cross-repository wildcard or expanded-package cleanup. Review the `deleted-count`, `deleted-multi-arch-count`, and deleted digests in the Action summary after runs. Confirm that the current `main` index and valid platform children are protected.
+> **Note on image cleanup:** `dataaxiom/ghcr-cleanup-action@v1` only supports `ghcr.io` and was removed when migrating to Docker Hub. Manage old Docker Hub tags via Docker Hub's retention settings or the Docker Hub API if needed.
 
 ## 4. The `deploy` job
 
@@ -489,7 +427,7 @@ env:
   DOTNET_WEBAPI_DEPLOY_DIR: ${{ vars.DOTNET_WEBAPI_DEPLOY_DIR }}
 ```
 
-The full image reference comes from `test-and-build.outputs.image`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists. Because the GHCR package is **Public**, `GHCR_USERNAME` and `GHCR_TOKEN` are not needed.
+The full image reference comes from `test-and-build.outputs.image`, and ordinary configuration comes from Variables. `|| '30000'` supplies the template default when no port variable exists. Because the Docker Hub repository is **Public**, the VM does not need Docker Hub credentials to pull images.
 
 ### 4.4 Run the deployment script
 
@@ -539,6 +477,6 @@ Read the script in this order:
 
 5. Run `docker image prune -f` (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
 
-> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR. It does not delete releases or run GHCR cleanup, and it has no VM deployment.
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to Docker Hub, with no VM deployment.
 
 Compose uses `name: cloud-native-deploy-templates-dotnet-webapi`; fixed container names and the network name support VM operations but do not replace project isolation.

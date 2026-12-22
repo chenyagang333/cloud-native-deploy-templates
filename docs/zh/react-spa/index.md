@@ -15,7 +15,7 @@
 
 ## 这个模板解决什么问题
 
-小白第一次部署前端时，通常需要理解 React 构建、静态资源、Nginx、Docker 镜像、GHCR、虚拟机和 GitHub Actions。这个模板把这些步骤固定成可复用结构：
+小白第一次部署前端时，通常需要理解 React 构建、静态资源、Nginx、Docker 镜像、Docker Hub、虚拟机和 GitHub Actions。这个模板把这些步骤固定成可复用结构：
 
 - 源码只保留在 `src/react-spa/`
 - Docker 部署资源与项目放在一起
@@ -49,7 +49,7 @@ src/react-spa/
 - `Dockerfile` 构建静态资源并复制到 Nginx 镜像。
 - `docker-compose.yml` 启动 React 容器并映射宿主机端口。
 - `nginx.conf` 配置静态资源缓存和 SPA 路由回退。
-- `deploy.sh` 登录 GHCR、拉取分支名或 SemVer 镜像并重建容器。
+- `deploy.sh` 从 Docker Hub 拉取分支名或 SemVer 镜像并重建容器。
 - `.env.example` 展示运行时环境变量。
 
 ## 运行架构
@@ -79,7 +79,7 @@ React SPA Nginx 容器
 - `docker-compose.yml`：启动 React 容器并映射宿主机端口。
 - `nginx.conf`：提供静态文件和 SPA 路由回退。
 - `.env.example`：运行时环境变量示例。
-- `deploy.sh`：登录 GHCR、拉取镜像并重建容器。
+- `deploy.sh`：从 Docker Hub 拉取镜像并重建容器。
 - GitHub Actions：执行 lint、构建、发布和部署。
 
 

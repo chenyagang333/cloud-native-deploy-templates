@@ -15,7 +15,7 @@ This is a standalone template. It does not include React or duplicate deployment
 
 ## What this template does
 
-Deploying a backend for the first time usually requires understanding application builds, container images, GHCR, reverse proxying, VM access, and deployment automation. This template keeps those steps in a reusable structure:
+Deploying a backend for the first time usually requires understanding application builds, container images, Docker Hub, reverse proxying, VM access, and deployment automation. This template keeps those steps in a reusable structure:
 
 - Application source stays in `src/dotnet-webapi/Api/`.
 - Deployment resources stay beside the concrete project.
@@ -48,7 +48,7 @@ Key files:
 - `Dockerfile`: compile and publish the application into a runtime image.
 - `docker-compose.yml`: start the API and Nginx containers.
 - `nginx.conf`: reverse-proxy HTTP traffic and forwarded headers.
-- `deploy.sh`: log in to GHCR, pull the branch or SemVer image, and recreate containers.
+- `deploy.sh`: pull the branch or SemVer image from Docker Hub, and recreate containers.
 - `.env.example`: documents runtime Compose values.
 
 ## Runtime architecture
@@ -84,5 +84,5 @@ Nginx container
 - `docker-compose.yml`: start API and Nginx containers.
 - `nginx.conf`: expose HTTP and proxy requests to the API.
 - `.env.example`: runtime environment values.
-- `deploy.sh`: log in to GHCR, pull the image, and recreate containers.
+- `deploy.sh`: pull the image from Docker Hub, and recreate containers.
 - GitHub Actions: build, test, publish, and deploy.

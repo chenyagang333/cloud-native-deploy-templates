@@ -14,7 +14,7 @@
   -> build
   -> 用 Dockerfile 构建镜像
   -> 先清理当前分支标签对应的旧镜像
-  -> 发布分支名或 SemVer 标签到 GHCR
+  -> 发布分支名或 SemVer 标签到 Docker Hub
   -> SSH 准备虚拟机
   -> SCP 同步部署文件
   -> 运行 deploy.sh
@@ -24,10 +24,10 @@
 | 阶段 | 运行位置 | 输入 | 输出 |
 |---|---|---|---|
 | 校验源码 | GitHub Runner | `src/react-spa` | 锁文件、lint、build结果 |
-| 构建镜像 | GitHub Runner | React 构建上下文和 Dockerfile | 以分支名或 SemVer 为标签的 GHCR 镜像 |
+| 构建镜像 | GitHub Runner | React 构建上下文和 Dockerfile | 以分支名或 SemVer 为标签的 Docker Hub 镜像 |
 | 准备虚拟机 | Runner 通过 SSH | 密钥与 VM 路径变量 | 可写部署目录 |
 | 同步文件 | Runner 通过 SCP | Compose、`.env.example`、脚本 | 虚拟机部署目录 |
-| 部署 | 虚拟机 Shell | GHCR 凭据、标签、端口 | 重建后的 React 容器 |
+| 部署 | 虚拟机 Shell | 镜像地址、标签、端口 | 重建后的 React 容器 |
 
 ## 完整工作流
 
@@ -48,16 +48,12 @@ on:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  GHCR_REGISTRY: ghcr.io
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
     concurrency:
-      group: ghcr-${{ github.repository }}-react-spa
+      group: dockerhub-${{ github.repository }}-react-spa
       cancel-in-progress: false
     outputs:
       image: ${{ steps.deployment-image.outputs.value }}
@@ -66,8 +62,6 @@ jobs:
         working-directory: src/react-spa
     steps:
       - uses: actions/checkout@v7
-      - name: Set lowercase GHCR owner
-        run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.30.1
@@ -80,19 +74,23 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run build
       - uses: docker/setup-buildx-action@v4.4.1
-      - name: Login to GHCR
+      - name: Login to Docker Hub
         uses: docker/login-action@v4.2.0
         with:
-          registry: ${{ env.GHCR_REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Set image tag branch
+        id: image-tag
+        env:
+          RAW_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: echo "value=$(printf '%s' "$RAW_BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/' | cut -c1-128)" >> "$GITHUB_OUTPUT"
       - name: Generate image metadata
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-react-spa
+          images: ${{ vars.DOCKERHUB_USERNAME }}/cloud-native-deploy-templates-react-spa
           tags: |
-            type=ref,event=branch
+            type=raw,value=${{ steps.image-tag.outputs.value }}
       - name: Set deployment image
         id: deployment-image
         env:
@@ -110,15 +108,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Cleanup old GHCR images
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          package: cloud-native-deploy-templates-react-spa
-          delete-untagged: true
-          validate: true
-          dry-run: false
 
   deploy:
     needs: test-and-build
@@ -201,22 +190,16 @@ YAML 通过缩进表示层级，`key: value`表示配置项，`-`表示列表项
 - Push同样带路径过滤。
 - `workflow_dispatch`允许手动运行。
 
-Pull Request只完成校验和镜像构建，是否登录 GHCR、推送和部署由后面的条件控制。
+Pull Request 会触发镜像构建、推送到 Docker Hub，但不执行虚拟机部署（由后续 `deploy` 作业的 `if:` 控制）。
 
 ### 2. 权限与全局变量
 
 ```yaml
 permissions:
   contents: read
-  packages: write
-
-env:
-  GHCR_REGISTRY: ghcr.io
 ```
 
-`contents: read`允许读取源码，`packages: write`允许写入 GHCR。`GHCR_REGISTRY`是整个工作流共享变量。
-
-上传新镜像后，VM 工作流使用 `dataaxiom/ghcr-cleanup-action@v1`真实执行 GHCR 清理。当前配置为 `dry-run: false`，符合规则的 Untagged镜像会被删除。正式 Release 工作流不执行清理，因为 SemVer 正式镜像必须保留。
+`contents: read`允许读取源码。Docker Hub 认证通过仓库配置（`vars.DOCKERHUB_USERNAME`和 `secrets.DOCKERHUB_TOKEN`）完成，不需要 `packages: write`。
 
 ## 构建与测试
 
@@ -233,13 +216,13 @@ test-and-build:
 - `test-and-build`是作业 ID，部署作业会引用它。
 - `runs-on`选择 GitHub托管的 Ubuntu Runner。
 - `defaults.run.working-directory`让这个作业的每个 `run`默认从 `src/react-spa`执行。
-- `concurrency.group`串行执行 React 的 GHCR 清理和推送操作。
+- `concurrency.group`串行执行 React 的 Docker Hub 构建和推送操作。
 - `cancel-in-progress: false`允许正在运行的任务正常完成。
 - `outputs.image`把完整镜像地址传给后面的 `deploy`作业。
 
 ```yaml
 concurrency:
-  group: ghcr-${{ github.repository }}-react-spa
+  group: dockerhub-${{ github.repository }}-react-spa
   cancel-in-progress: false
 outputs:
   image: ${{ steps.deployment-image.outputs.value }}
@@ -252,15 +235,9 @@ outputs:
 - `image:`定义输出名称。
 - `steps.deployment-image.outputs.value`读取已命名步骤生成的完整镜像地址。
 
-### 3.1 检出和计算仓库所有者
+### 3.1 检出代码
 
-`actions/checkout@v7`下载当前提交。随后：
-
-```yaml
-run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-```
-
-表达式先变成仓库所有者；`tr`转小写；`>> "$GITHUB_ENV"`把结果暴露给后续步骤。
+`actions/checkout@v7`下载当前提交。
 
 ### 3.2 安装工具
 
@@ -297,22 +274,48 @@ run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '
 `docker/setup-buildx-action@v4.4.1`配置 BuildKit构建器。
 
 ```yaml
-uses: docker/login-action@v4.2.0
+- name: Login to Docker Hub
+  uses: docker/login-action@v4.2.0
+  with:
+    username: ${{ vars.DOCKERHUB_USERNAME }}
+    password: ${{ secrets.DOCKERHUB_TOKEN }}
 ```
+
+- 省略 `registry`时，`docker/login-action`默认登录 Docker Hub（`docker.io`）。
+- <span v-pre>`username: ${{ vars.DOCKERHUB_USERNAME }}`</span>从仓库 **Variables**（而非 Secrets）读取 Docker Hub 用户名，避免完整镜像地址通过 `outputs.image`跨 Job 传递时被 GitHub Actions 脱敏丢弃。
+- <span v-pre>`password: ${{ secrets.DOCKERHUB_TOKEN }}`</span>从仓库 **Secrets**读取 Docker Hub Personal Access Token。
+
+首先按三种触发事件统一解析分支名：
+
+```yaml
+- name: Set image tag branch
+  id: image-tag
+  env:
+    RAW_BRANCH: ${{ github.base_ref || github.ref_name }}
+  run: echo "value=$(printf '%s' "$RAW_BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/' | cut -c1-128)" >> "$GITHUB_OUTPUT"
+```
+
+- `- name: Set image tag branch`命名计算镜像标签分支的步骤。
+- `id: image-tag`将输出暴露为 `steps.image-tag.outputs.value`。
+- `env:`先将原始分支名安全传入 Shell 环境变量，避免在 `run:` 中直接拼接表达式：
+  - <span v-pre>`RAW_BRANCH: ${{ github.base_ref || github.ref_name }}`</span>在 `pull_request` 事件下取 `github.base_ref`（PR 目标分支，例如 `main`）；在 `push` 或 `workflow_dispatch` 下 `base_ref` 为空，自动回退到 `github.ref_name`（推送或选择的分支）。
+- `run:`将分支名清洗为合法的 Docker Tag 并写入 `$GITHUB_OUTPUT`：
+  - `printf '%s' "$RAW_BRANCH"`原样输出分支名，不附加换行符。
+  - `sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/'`把所有非法字符（如 `/`）替换为 `-`，并把非法首字符（如 `.` 或 `-`）替换为 `_`。
+  - `cut -c1-128`将长度截断在 128 个字符以内，符合 Docker Tag 长度上限。
+  - `echo "value=..." >> "$GITHUB_OUTPUT"`将清洗后的标签名写入步骤输出，供 `docker/metadata-action` 使用。
 
 `docker/metadata-action@v6.2.0`通过 `id: meta`生成标签输出：
 
 ```yaml
+images: ${{ vars.DOCKERHUB_USERNAME }}/cloud-native-deploy-templates-react-spa
 tags: |
-  type=ref,event=branch
-  type=semver,pattern={{version}}
+  type=raw,value=${{ steps.image-tag.outputs.value }}
 ```
 
+- `images:`用 `vars.DOCKERHUB_USERNAME`拼出完整 Docker Hub 镜像仓库名。
 - `tags: |`声明名为 `tags`的多行字符串。`|`告诉 YAML把后面每一行缩进文本原样传给 `docker/metadata-action`。
-- `type=ref,event=branch`在分支事件中使用当前 Git引用。推送到 `main`时生成镜像标签 `main`；分支名如果包含 `/`，Docker 不允许在 tag 里出现 `/`，会被替换成 `-`。
-- <span v-pre>`type=semver,pattern={{version}}`</span>识别语义版本标签，并生成去掉前导 `v`的完整版本。`v1.2.3`会生成 `1.2.3`。
-- Pull Request不会发布镜像。这两条规则不会生成提交 SHA或 `latest`标签。
-- 一次 `on.push`只针对**当前推送的那个 ref**（`github.ref`）触发一次，不会遍历历史 commit 上的 tag：推送 `main` 时 `steps.meta.outputs.tags` 为 `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:main`，推送 `v1.2.3` 时为 `ghcr.io/<owner>/cloud-native-deploy-templates-react-spa:1.2.3`。
+- <span v-pre>`type=raw,value=${{ steps.image-tag.outputs.value }}`</span>直接使用上一步解析并清洗后的分支名作为 Docker镜像标签，覆盖 `pull_request`（目标分支）、`push`（推送分支）和 `workflow_dispatch`（运行选择的分支）。不会生成提交 SHA或 `latest`标签。
 - `steps.meta.outputs.labels` 是多行 `key=value` 格式的 **OCI**（Open Container Initiative，容器镜像标准）标签，例如 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.version`，用于追溯镜像来源。
 
 ```yaml
@@ -327,7 +330,7 @@ cache-to: type=gha,mode=max
 
 - `context`是 Docker允许复制的应用根目录。
 - `file`选择部署目录中的 Dockerfile。
-- `push: true`表示构建成功后推送镜像到 GHCR（包括 Pull Request 和 Push 事件）。
+- `push: true`表示构建成功后推送镜像到 Docker Hub（包括 Pull Request 和 Push 事件）。
 - `tags`与 `labels`读取 `id: meta`的输出（`tags` 是多行完整镜像引用；`labels` 是多行 `key=value` 的 OCI 元数据标签）。
 - `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
 
@@ -353,49 +356,7 @@ cache-to: type=gha,mode=max
   - `head -n 1`只保留第一行（同一次构建生成的多个 tag 指向同一个镜像内容，取哪一行对应的镜像本质上是一样的）。
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"`把这一行完整镜像地址按 `key=value`格式写入输出，供 `deploy`作业直接使用。
 
-#### 删除旧 GHCR 镜像
-
-```yaml
-- name: Cleanup old GHCR images
-  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-  uses: dataaxiom/ghcr-cleanup-action@v1
-  with:
-    token: ${{ secrets.GITHUB_TOKEN }}
-    package: cloud-native-deploy-templates-react-spa
-    delete-untagged: true
-    validate: true
-    dry-run: false
-```
-
-逐行说明：
-
-- `- name: Cleanup old GHCR images`定义步骤名称。
-- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'`阻止 Pull Request改动 GHCR。
-- `uses: dataaxiom/ghcr-cleanup-action@v1`选择清理 Action。
-- `with:`开始提供输入参数。
-- <span v-pre>`token: ${{ secrets.GITHUB_TOKEN }}`</span>为包和 Registry API认证。
-- `package: cloud-native-deploy-templates-react-spa`限制到 React模板包。
-- `delete-untagged: true`选择没有 Docker Tag的 Package 版本。
-- `validate: true`检查多架构镜像是否仍有平台子 Manifest；只警告，不自动修复。
-- `dry-run: false`执行真实删除，并记录删除数量与 digest。
-
-`actions/delete-package-versions@v5`提供基本的 Untagged删除规则；`dataaxiom/ghcr-cleanup-action@v1`可以在删除候选前识别 Docker Tag、OCI Image Index、平台 Manifest和 Referrer。
-
-Docker Tag是 `main`等名称；GHCR Package Version是包中的镜像记录；OCI Image Index指向 `linux/amd64`和 `linux/arm64`平台 Manifest；Attestation和 cosign是关联 Referrer。不能把 GHCR UI中的 Untagged子对象直接当成互不相关的记录。
-
-上传新镜像后，`main`指向新 Index，旧 `main` Index失去唯一 Tag，成为 Untagged候选。清理 Action会保护仍有效的 Tag，并处理选定对象关联的平台 Manifest和 Referrer。`validate: true`不会修复残缺多架构镜像。
-
-| 参数 | 含义 |
-| --- | --- |
-| `delete-tags` | 删除匹配 Tag；底层镜像仍有其他 Tag时，只解除匹配 Tag。 |
-| `exclude-tags` | 高于其他规则保护匹配 Tag及关联完整镜像。 |
-| `keep-n-tagged` | 保留最新 N 个带 Tag镜像，可配合标签规则缩小范围。 |
-| `keep-n-untagged` | 保留最新 N 个 Untagged镜像，不能与 `delete-untagged`同时使用。 |
-| `dry-run` | 设置为 `false`时删除已选中的版本，并记录删除数量与 digest。 |
-
-不要为这个模板启用 `delete-ghost-images`、`delete-partial-images`或 `delete-orphaned-images`，除非另有明确需求和评估。现有 concurrency组串行化该包的构建与清理；清理留在 Build and push之后的构建作业中，无需独立作业。VM与 Release使用不同 Package。
-
-工作流授予 `packages: write`。在**Package Settings → Manage Actions access**中把当前仓库设为 **Admin**。同仓库包可由 `GITHUB_TOKEN`使用；跨仓库、通配符和 `expand-packages`需要 Classic PAT，并赋予 `write:packages`和 `delete:packages`。运行后应检查 Action摘要中的 `deleted-count`、`deleted-multi-arch-count`和 digest，确认当前 `main` Index及有效平台 Manifest受到保护。
+> **关于镜像清理**：`dataaxiom/ghcr-cleanup-action@v1` 仅支持 `ghcr.io`，迁移到 Docker Hub 后已移除。如需清理 Docker Hub 旧标签，请在 Docker Hub 仓库保留策略或通过 Docker Hub API 处理。
 
 ## 虚拟机部署
 
@@ -458,7 +419,7 @@ env:
   REACT_SPA_DEPLOY_DIR: ${{ vars.REACT_SPA_DEPLOY_DIR }}
 ```
 
-完整镜像地址、宿主机端口和目录分别传入远端（镜像设置为公开 Public，无需 `GHCR_USERNAME` 或 `GHCR_TOKEN`）。
+完整镜像地址、宿主机端口和目录分别传入远端（镜像设置为公开 Public，虚拟机拉取无需 Docker Hub 凭据）。
 
 ```bash
 set -euo pipefail
@@ -506,7 +467,7 @@ docker image prune -f
 
 5. `docker image prune -f`清理悬空镜像（`image prune` 删除未被使用的 `<none>` 镜像，`-f` 免确认直接执行）。
 
-> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/react-spa-release-image.yml` 独立触发，仅使用 <span v-pre>`type=semver,pattern={{version}}`</span> 构建并推送公开镜像到 GHCR，不删除正式版本、不执行 GHCR 清理，也不执行虚拟机部署。
+> **正式版本镜像发布（单独流水线）**：推送 `v*` Git Tag 时，由 `.github/workflows/react-spa-release-image.yml` 独立触发，仅使用 <span v-pre>`type=semver,pattern={{version}}`</span> 构建并推送公开镜像到 Docker Hub，不执行虚拟机部署。
 
 Compose 顶层 `name: cloud-native-deploy-templates-react-spa` 隔离 React 与 .NET 项目。固定 `container_name` 用于稳定运维与清理，不是 Compose 项目隔离的替代方案。
 

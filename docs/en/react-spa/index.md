@@ -15,7 +15,7 @@ This is a standalone template without a backend service or shared front-end/back
 
 ## What this template does
 
-The template provides a fixed structure for React build artifacts, Docker images, GHCR, VM deployment, Nginx, and GitHub Actions:
+The template provides a fixed structure for React build artifacts, Docker images, Docker Hub, VM deployment, Nginx, and GitHub Actions:
 
 - Application source stays in `src/react-spa/`.
 - Deployment resources stay beside the application project.
@@ -49,7 +49,7 @@ Key files:
 - `Dockerfile`: build static assets and copy them into Nginx.
 - `docker-compose.yml`: start the React container and publish the host port.
 - `nginx.conf`: serve static assets and SPA fallback routes.
-- `deploy.sh`: log in to GHCR, pull the branch or SemVer image, and recreate the container.
+- `deploy.sh`: pull the branch or SemVer image from Docker Hub, and recreate the container.
 - `.env.example`: runtime Compose values.
 
 ## Runtime architecture

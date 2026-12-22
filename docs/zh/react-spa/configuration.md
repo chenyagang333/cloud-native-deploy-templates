@@ -1,6 +1,6 @@
 # React SPA 配置指南
 
-运行 React 部署工作流前，需要完成 GitHub、虚拟机、SSH、GHCR 和防火墙配置。
+运行 React 部署工作流前，需要完成 GitHub、虚拟机、SSH、Docker Hub 和防火墙配置。
 
 ## GitHub 仓库 Variables
 
@@ -10,6 +10,7 @@
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | 虚拟机部署目录，[查看部署文件](./#deployment-files) |
 | `REACT_SPA_HTTP_PORT` | `30001` | 对外访问端口 |
+| `DOCKERHUB_USERNAME` | `your-dockerhub-username` | Docker Hub 用户名（放在 Variable 中，避免跨 Job 传递镜像名时被脱敏丢弃） |
 
 ## GitHub 仓库 Secrets
 
@@ -19,7 +20,8 @@
 >
 > - `VM_SSH_KEY`：先完成 [SSH 密钥生成与上传](#ssh-key)。
 > - `VM_HOST`、`VM_USER` 和 `VM_SSH_PORT`：从虚拟机的 IP、登录用户名和 SSH 配置中获取。
-> - 本模板的 GHCR 镜像为公开（Public），虚拟机拉取镜像**不需要**配置 `GHCR_USERNAME` 或 `GHCR_TOKEN`。
+> - `DOCKERHUB_TOKEN`：在 Docker Hub 的 **Account Settings** > **Personal access tokens** 中创建具有 **Read & Write** 权限的令牌。
+> - 本模板的 Docker Hub 镜像为公开（Public），虚拟机拉取镜像**不需要**配置 Docker Hub 凭据。
 
 | Secret | 用途 |
 |---|---|
@@ -27,6 +29,7 @@
 | `VM_USER` | SSH 用户名 |
 | `VM_SSH_PORT` | SSH 端口，通常为 `22` |
 | `VM_SSH_KEY` | 私钥全文 |
+| `DOCKERHUB_TOKEN` | 用于推送镜像的 Docker Hub Personal Access Token |
 
 <a id="ssh-key"></a>
 ### SSH 密钥
@@ -65,17 +68,15 @@ Get-Content .\deploy-vm-key.pub | ssh <用户>@<虚拟机IP> "mkdir -p ~/.ssh &&
 
 私钥保存到 `VM_SSH_KEY`，公钥上传到云控制台或追加到虚拟机 `~/.ssh/authorized_keys`。
 
-<a id="public-ghcr-package"></a>
-### 将 GHCR 包设置为公开（Public）
+<a id="public-dockerhub-repo"></a>
+### 将 Docker Hub 仓库设置为公开（Public）
 
-GitHub Actions 首次推送新镜像到 GHCR 时，默认可见性为 Private。请执行一次以下设置，让虚拟机和所有用户都可以无需密钥直接拉取：
+Docker Hub 新建仓库默认一般为 Public（除非组织默认设为 Private）。请确认 `<DOCKERHUB_USERNAME>/cloud-native-deploy-templates-react-spa` 为 **Public**，这样虚拟机无需登录即可直接拉取镜像：
 
-1. 登录 GitHub，进入你的个人主页或组织主页。
-2. 点击 **Packages**，找到 `cloud-native-deploy-templates-react-spa`。
-3. 点击右侧 **Package settings**。
-4. 在页面底部的 **Danger Zone** 中，点击 **Change visibility**。
-5. 选择 **Public** 并确认。
-6. 同时在 **Manage Actions access** 中确保当前仓库拥有 **Admin** 权限，以便分支构建前清理旧 `main` 标签。
+1. 登录 [Docker Hub](https://hub.docker.com/)。
+2. 打开 `cloud-native-deploy-templates-react-spa` 仓库。
+3. 进入 **Settings**，确认仓库可见性为 **Public**。
+4. 确保 `DOCKERHUB_TOKEN` 对应的令牌拥有 **Read & Write** 权限。
 
 ## Docker 与虚拟机
 

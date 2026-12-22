@@ -1,6 +1,6 @@
 # React SPA Configuration
 
-Configure GitHub, the VM, SSH access, GHCR, and the firewall before running the React deployment workflow.
+Configure GitHub, the VM, SSH access, Docker Hub, and the firewall before running the React deployment workflow.
 
 ## GitHub Repository Variables
 
@@ -10,6 +10,7 @@ Add these in **Repository variables** under **Settings** > **Secrets and variabl
 |---|---|---|
 | `REACT_SPA_DEPLOY_DIR` | `/opt/cloud-native-deploy-templates/src/react-spa/deploy/vm-docker` | VM deployment directory, [view deployable files](./#deployment-files) |
 | `REACT_SPA_HTTP_PORT` | `30001` | Public host port |
+| `DOCKERHUB_USERNAME` | `your-dockerhub-username` | Docker Hub username (stored as a Variable so `outputs.image` is not masked across jobs) |
 
 ## GitHub Repository Secrets
 
@@ -19,7 +20,8 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 >
 > - `VM_SSH_KEY`: complete [SSH key creation and upload](#ssh-key) first.
 > - `VM_HOST`, `VM_USER`, and `VM_SSH_PORT`: get them from the VM IP, login username, and SSH configuration.
-> - This template's GHCR images are **Public**, so the VM does **not** need `GHCR_USERNAME` or `GHCR_TOKEN` to pull images.
+> - `DOCKERHUB_TOKEN`: create a Docker Hub Personal Access Token (Read & Write) under Docker Hub **Account Settings** > **Personal access tokens**.
+> - This template's Docker Hub repositories are **Public**, so the VM does **not** need Docker Hub credentials to pull images.
 
 | Secret | Purpose |
 |---|---|
@@ -27,6 +29,7 @@ Add these in **Repository secrets** under **Settings** > **Secrets and variables
 | `VM_USER` | SSH username |
 | `VM_SSH_PORT` | SSH port, usually `22` |
 | `VM_SSH_KEY` | Private SSH key |
+| `DOCKERHUB_TOKEN` | Docker Hub Personal Access Token for pushing images |
 
 <a id="ssh-key"></a>
 ### SSH Key
@@ -65,17 +68,15 @@ Get-Content .\deploy-vm-key.pub | ssh <username>@<VM_HOST> "mkdir -p ~/.ssh && c
 
 Store the private key in `VM_SSH_KEY`. Upload the public key through the cloud console or append it to `~/.ssh/authorized_keys`.
 
-<a id="public-ghcr-package"></a>
-### Set the GHCR Package Visibility to Public
+<a id="public-dockerhub-repo"></a>
+### Set the Docker Hub Repository Visibility to Public
 
-GitHub creates newly pushed GHCR packages as Private by default. Change the visibility once so the VM and all users can pull without credentials:
+Docker Hub creates new repositories as Public by default (unless your organization defaults to Private). Verify once that `<DOCKERHUB_USERNAME>/cloud-native-deploy-templates-react-spa` is **Public** so the VM can pull images without logging in:
 
-1. Sign in to GitHub and open your user or organization profile.
-2. Open **Packages** and select `cloud-native-deploy-templates-react-spa`.
-3. Click **Package settings**.
-4. Under **Danger Zone**, click **Change visibility**.
-5. Choose **Public** and confirm.
-6. Also ensure the current repository has **Admin** access under **Manage Actions access** so branch builds can clean up the old `main` tag.
+1. Sign in to [Docker Hub](https://hub.docker.com/).
+2. Open the `cloud-native-deploy-templates-react-spa` repository.
+3. Open **Settings** and confirm the repository visibility is **Public**.
+4. Make sure the token stored in `DOCKERHUB_TOKEN` has **Read & Write** permission.
 
 ## Docker and VM
 

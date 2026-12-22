@@ -4,8 +4,8 @@ Follow one request and one release before learning the syntax:
 
 ```text
 Release:
-.NET source -> Dockerfile -> API image -> GitHub Actions -> GHCR
-GHCR -> deploy.sh -> VM -> docker-compose.yml -> API container + Nginx proxy
+.NET source -> Dockerfile -> API image -> GitHub Actions -> Docker Hub
+Docker Hub -> deploy.sh -> VM -> docker-compose.yml -> API container + Nginx proxy
 
 Request:
 Browser -> VM port 30000 -> Nginx proxy -> container port 8080 -> API container
@@ -117,7 +117,7 @@ networks:
 ### API service
 
 - Top-level `name` isolates the Compose project and prevents cross-template orphan cleanup.
-- `api.image` selects the exact GHCR commit image from `.env`.
+- `api.image` selects the exact Docker Hub image from `.env`.
 - `container_name` gives the API a stable VM-visible name.
 - No `ports` field means port `8080` stays private inside the Compose network.
 
@@ -178,7 +178,7 @@ server {
 ## 4. .env.example: learn the inputs
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-dotnet-webapi:main
+IMAGE=your-dockerhub-username/cloud-native-deploy-templates-dotnet-webapi:main
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
@@ -224,7 +224,7 @@ docker image prune -f
 
 - `${NAME:?message}` rejects a missing image reference.
 - `${DOTNET_WEBAPI_HTTP_PORT:-30000}` supplies the template default.
-- Because the GHCR packages are **Public**, no `docker login`, `GHCR_USERNAME`, or `GHCR_TOKEN` is required.
+- Because the Docker Hub repositories are **Public**, no `docker login` or Docker Hub credentials are required on the VM.
 
 ### Prepare runtime values
 

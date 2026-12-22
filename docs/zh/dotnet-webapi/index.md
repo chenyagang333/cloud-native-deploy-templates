@@ -15,7 +15,7 @@
 
 ## 这个模板解决什么问题
 
-小白第一次部署后端时，通常需要同时理解源码构建、容器镜像、GHCR、虚拟机、反向代理和自动部署。这个模板把这些步骤拆成固定可复用的结构：
+小白第一次部署后端时，通常需要同时理解源码构建、容器镜像、Docker Hub、虚拟机、反向代理和自动部署。这个模板把这些步骤拆成固定可复用的结构：
 
 - 源码只保留在 `src/dotnet-webapi/Api/`
 - Docker 部署资源与项目放在一起
@@ -48,7 +48,7 @@ src/dotnet-webapi/
 - `Dockerfile` 把应用编译、发布并放入运行镜像。
 - `docker-compose.yml` 启动 API 和 Nginx 两个容器。
 - `nginx.conf` 配置反向代理和转发请求头。
-- `deploy.sh` 登录 GHCR、拉取分支名或 SemVer 镜像并重建容器。
+- `deploy.sh` 从 Docker Hub 拉取分支名或 SemVer 镜像并重建容器。
 - `.env.example` 展示运行时需要的环境变量。
 
 ## 运行架构
@@ -86,5 +86,5 @@ Nginx 容器
 - `docker-compose.yml`：启动 API 和 Nginx。
 - `nginx.conf`：公开 HTTP 入口并转发到 API。
 - `.env.example`：运行时环境变量示例。
-- `deploy.sh`：登录 GHCR、拉取镜像并重建容器。
+- `deploy.sh`：从 Docker Hub 拉取镜像并重建容器。
 - GitHub Actions：构建、测试、发布和部署。

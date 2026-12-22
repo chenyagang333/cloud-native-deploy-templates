@@ -14,16 +14,12 @@ on:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  GHCR_REGISTRY: ghcr.io
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
     concurrency:
-      group: ghcr-${{ github.repository }}-react-spa
+      group: dockerhub-${{ github.repository }}-react-spa
       cancel-in-progress: false
     outputs:
       image: ${{ steps.deployment-image.outputs.value }}
@@ -32,8 +28,6 @@ jobs:
         working-directory: src/react-spa
     steps:
       - uses: actions/checkout@v7
-      - name: Set lowercase GHCR owner
-        run: echo "GHCR_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.30.1
@@ -46,19 +40,23 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run build
       - uses: docker/setup-buildx-action@v4.4.1
-      - name: Login to GHCR
+      - name: Login to Docker Hub
         uses: docker/login-action@v4.2.0
         with:
-          registry: ${{ env.GHCR_REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Set image tag branch
+        id: image-tag
+        env:
+          RAW_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: echo "value=$(printf '%s' "$RAW_BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g; s/^[^A-Za-z0-9_]/_/' | cut -c1-128)" >> "$GITHUB_OUTPUT"
       - name: Generate image metadata
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_OWNER }}/cloud-native-deploy-templates-react-spa
+          images: ${{ vars.DOCKERHUB_USERNAME }}/cloud-native-deploy-templates-react-spa
           tags: |
-            type=ref,event=branch
+            type=raw,value=${{ steps.image-tag.outputs.value }}
       - name: Set deployment image
         id: deployment-image
         env:
@@ -76,15 +74,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Cleanup old GHCR images
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          package: cloud-native-deploy-templates-react-spa
-          delete-untagged: true
-          validate: true
-          dry-run: false
 
   deploy:
     needs: test-and-build

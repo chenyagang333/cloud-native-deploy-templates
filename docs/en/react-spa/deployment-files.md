@@ -4,8 +4,8 @@ Follow one release from source code to a browser request before learning the syn
 
 ```text
 Release:
-React source -> Dockerfile -> container image -> GitHub Actions -> GHCR
-GHCR -> deploy.sh -> VM -> docker-compose.yml -> Nginx container
+React source -> Dockerfile -> container image -> GitHub Actions -> Docker Hub
+Docker Hub -> deploy.sh -> VM -> docker-compose.yml -> Nginx container
 
 Request:
 Browser -> VM host port 30001 -> Nginx container -> static files
@@ -93,7 +93,7 @@ services:
 
 - `name` fixes the Compose project identity. `--remove-orphans` can therefore remove only this project's orphan containers.
 - `services.web` creates one service named `web`.
-- `image` reads the full image reference `${IMAGE}` from `.env` and pulls it from GHCR.
+- `image` reads the full image reference `${IMAGE}` from `.env` and pulls it from Docker Hub.
 - `container_name` gives the Docker container a stable operational name. It does not replace the Compose project name.
 
 ### How is it exposed and restarted?
@@ -154,13 +154,13 @@ server {
 **Problem solved:** Compose and `deploy.sh` need runtime values, but secrets must not be committed.
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-react-spa:main
+IMAGE=your-dockerhub-username/cloud-native-deploy-templates-react-spa:main
 REACT_SPA_HTTP_PORT=30001
 ```
 
 Each line corresponds to one input:
 
-- `IMAGE`: the full GHCR image reference to deploy (including owner and branch or SemVer tag).
+- `IMAGE`: the full Docker Hub image reference to deploy (including username and branch or SemVer tag).
 - `REACT_SPA_HTTP_PORT`: the VM host port, fixed at `30001` by the template.
 
 The workflow supplies real values at runtime; `.env.example` is a safe documentation template.
@@ -200,7 +200,7 @@ docker image prune -f
 
 - `${NAME:?message}` rejects a missing image reference.
 - `${REACT_SPA_HTTP_PORT:-30001}` is an explicit safe default.
-- Because the GHCR packages are **Public**, no `docker login`, `GHCR_USERNAME`, or `GHCR_TOKEN` is required.
+- Because the Docker Hub repositories are **Public**, no `docker login` or Docker Hub credentials are required on the VM.
 
 ### Create runtime configuration
 

@@ -4,8 +4,8 @@
 
 ```text
 发布过程：
-.NET 源码 -> Dockerfile -> API 镜像 -> GitHub Actions -> GHCR
-GHCR -> deploy.sh -> 虚拟机 -> docker-compose.yml -> API 容器 + Nginx 代理
+.NET 源码 -> Dockerfile -> API 镜像 -> GitHub Actions -> Docker Hub
+Docker Hub -> deploy.sh -> 虚拟机 -> docker-compose.yml -> API 容器 + Nginx 代理
 
 请求过程：
 浏览器 -> 虚拟机端口 30000 -> Nginx 代理 -> 容器端口 8080 -> API 容器
@@ -117,7 +117,7 @@ networks:
 ### API 服务
 
 - 顶层 `name`隔离 Compose 项目，避免跨模板清理孤儿容器。
-- `api.image`从 `.env`取得 GHCR 所有者和精确提交镜像。
+- `api.image`从 `.env`取得 Docker Hub 镜像地址。
 - `container_name`提供稳定的虚拟机运维名称。
 - API 没有 `ports`，所以 `8080`只在 Compose 网络内部可访问。
 
@@ -178,7 +178,7 @@ server {
 ## 4. .env.example：认识运行参数
 
 ```dotenv
-IMAGE=ghcr.io/your-github-username-or-organization/cloud-native-deploy-templates-dotnet-webapi:main
+IMAGE=your-dockerhub-username/cloud-native-deploy-templates-dotnet-webapi:main
 DOTNET_WEBAPI_HTTP_PORT=30000
 ```
 
@@ -191,7 +191,7 @@ DOTNET_WEBAPI_HTTP_PORT=30000
 
 ## 5. deploy.sh：安全替换两个容器
 
-**解决的问题：**虚拟机需要生成真实 `.env`、从公开 GHCR 拉取指定镜像，并在不影响其他模板的前提下替换旧容器。
+**解决的问题：**虚拟机需要生成真实 `.env`、从公开 Docker Hub 拉取指定镜像，并在不影响其他模板的前提下替换旧容器。
 
 ```bash
 #!/usr/bin/env bash
@@ -224,7 +224,7 @@ docker image prune -f
 
 - `${NAME:?message}`拒绝缺失的镜像地址。
 - `${DOTNET_WEBAPI_HTTP_PORT:-30000}`提供模板默认端口。
-- 镜像设置为公开（Public），因此不需要执行 `docker login` 或传入 `GHCR_USERNAME`、`GHCR_TOKEN`。
+- 镜像设置为公开（Public），因此虚拟机不需要执行 `docker login` 或传入 Docker Hub 凭据。
 
 ### 准备运行配置
 
