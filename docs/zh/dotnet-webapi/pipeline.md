@@ -100,7 +100,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Preview GHCR cleanup
+      - name: Cleanup old GHCR images
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
@@ -108,7 +108,7 @@ jobs:
           package: cloud-native-deploy-templates-dotnet-webapi
           delete-untagged: true
           validate: true
-          dry-run: true
+          dry-run: false
 
   deploy:
     needs: test-and-build
@@ -234,7 +234,7 @@ env:
 
 顶层 `env`对整个工作流生效。后面的登录和镜像地址都通过 `env.GHCR_REGISTRY`读取 `ghcr.io`。
 
-上传新镜像后，VM 工作流使用 `dataaxiom/ghcr-cleanup-action@v1`预览 GHCR 清理。当前配置为 `dry-run: true`，只报告删除计划，不真正删除。正式 Release 工作流不执行清理，因为 SemVer 正式镜像必须保留。
+上传新镜像后，VM 工作流使用 `dataaxiom/ghcr-cleanup-action@v1`真实执行 GHCR 清理。当前配置为 `dry-run: false`，符合规则的 Untagged镜像会被删除。正式 Release 工作流不执行清理，因为 SemVer 正式镜像必须保留。
 
 ## 3. `test-and-build` 作业
 
@@ -397,10 +397,10 @@ tags: |
 - `tags`与 `labels`读取 `meta`步骤输出（`steps.meta.outputs.tags` 是多行完整镜像引用；`steps.meta.outputs.labels` 是多行 `key=value` 的 OCI 元数据标签）。
 - `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
 
-### 3.10 预览旧 GHCR 镜像
+### 3.10 删除旧 GHCR 镜像
 
 ```yaml
-- name: Preview GHCR cleanup
+- name: Cleanup old GHCR images
   if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
@@ -408,12 +408,12 @@ tags: |
     package: cloud-native-deploy-templates-dotnet-webapi
     delete-untagged: true
     validate: true
-    dry-run: true
+    dry-run: false
 ```
 
 逐行说明：
 
-- `- name: Preview GHCR cleanup`定义步骤在 Actions页面中的显示名称。
+- `- name: Cleanup old GHCR images`定义步骤在 Actions页面中的显示名称。
 - `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'`表示只有 Push或手动运行会执行清理；Pull Request不会改动 GHCR。
 - `uses: dataaxiom/ghcr-cleanup-action@v1`选择清理 Action。
 - `with:`开始提供 Action输入参数。
@@ -421,7 +421,7 @@ tags: |
 - `package: cloud-native-deploy-templates-dotnet-webapi`把清理范围限制在这个模板的容器包。
 - `delete-untagged: true`选择没有 Docker Tag的 Package 版本。
 - `validate: true`在清理后检查多架构镜像的平台子 Manifest是否齐全；它只发出警告，不会自动修复缺失内容。
-- `dry-run: true`只记录删除计划，不修改 GHCR。确认日志后再把它改为 `false`。
+- `dry-run: false`执行真实删除，并在日志和 Job Summary中报告删除数量与 digest。
 
 `actions/delete-package-versions@v5`依靠简单规则删除 Package 版本；`dataaxiom/ghcr-cleanup-action@v1`可以识别 Tag、Image Index、平台 Manifest和 Referrer，并按照规则确定删除候选。
 
@@ -435,11 +435,11 @@ tags: |
 | `exclude-tags` | 永远保护匹配 Tag及其关联的完整镜像，优先级高于其他规则。 |
 | `keep-n-tagged` | 保留最新 N 个带 Tag镜像，可配合 `delete-tags`或 `exclude-tags`缩小范围。 |
 | `keep-n-untagged` | 保留最新 N 个 Untagged镜像；`delete-untagged: true`则删除选中的所有 Untagged镜像。 |
-| `dry-run` | 只报告计划。在 Job Summary和日志中查看删除数量与 digest，不实际删除。 |
+| `dry-run` | 设置为 `false`时删除已选中的版本，并在 Job Summary和日志中报告删除数量与 digest。 |
 
 工作流现有 concurrency组串行化当前包的构建和清理步骤。清理保留在构建作业中的 Build and push步骤之后，使新 `main` Tag已经更新、旧 Index随后变成 Untagged，再执行清理预览，无需新增独立清理作业。Release和 VM工作流使用不同 Package，因此不会争用同一个清理目标。
 
-删除 Package版本需要工作流顶层 `permissions: packages: write`。包所有者还必须在**Package Settings → Manage Actions access**中把当前仓库设为 **Admin**。同仓库清理使用 `GITHUB_TOKEN`通常足够；只有跨仓库清理、通配符或动态匹配 Package时才需要 Classic PAT，并同时赋予 `write:packages`和 `delete:packages`。启用真实删除前，应检查 Action摘要中的 `deleted-count`、`deleted-multi-arch-count`和被删除 digest，确认当前 `main` Index及有效子 Manifest未出现在计划中，再把 `dry-run`改为 `false`。
+删除 Package版本需要工作流顶层 `permissions: packages: write`。包所有者还必须在**Package Settings → Manage Actions access**中把当前仓库设为 **Admin**。同仓库清理使用 `GITHUB_TOKEN`通常足够；只有跨仓库清理、通配符或动态匹配 Package时才需要 Classic PAT，并同时赋予 `write:packages`和 `delete:packages`。运行后应检查 Action摘要中的 `deleted-count`、`deleted-multi-arch-count`和被删除 digest，确认当前 `main` Index及有效子 Manifest受到保护。
 
 ## 4. `deploy` 作业
 

@@ -76,7 +76,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Preview GHCR cleanup
+      - name: Cleanup old GHCR images
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
@@ -84,8 +84,7 @@ jobs:
           package: cloud-native-deploy-templates-react-spa
           delete-untagged: true
           validate: true
-          dry-run: true
-# 
+          dry-run: false
 
   deploy:
     needs: test-and-build

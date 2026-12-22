@@ -110,7 +110,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Preview GHCR cleanup
+      - name: Cleanup old GHCR images
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
@@ -118,7 +118,7 @@ jobs:
           package: cloud-native-deploy-templates-react-spa
           delete-untagged: true
           validate: true
-          dry-run: true
+          dry-run: false
 
   deploy:
     needs: test-and-build
@@ -216,7 +216,7 @@ env:
 
 `contents: read`允许读取源码，`packages: write`允许写入 GHCR。`GHCR_REGISTRY`是整个工作流共享变量。
 
-上传新镜像后，VM 工作流使用 `dataaxiom/ghcr-cleanup-action@v1`预览 GHCR 清理。当前配置为 `dry-run: true`，只报告删除计划，不真正删除。正式 Release 工作流不执行清理，因为 SemVer 正式镜像必须保留。
+上传新镜像后，VM 工作流使用 `dataaxiom/ghcr-cleanup-action@v1`真实执行 GHCR 清理。当前配置为 `dry-run: false`，符合规则的 Untagged镜像会被删除。正式 Release 工作流不执行清理，因为 SemVer 正式镜像必须保留。
 
 ## 构建与测试
 
@@ -353,10 +353,10 @@ cache-to: type=gha,mode=max
   - `head -n 1`只保留第一行（同一次构建生成的多个 tag 指向同一个镜像内容，取哪一行对应的镜像本质上是一样的）。
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"`把这一行完整镜像地址按 `key=value`格式写入输出，供 `deploy`作业直接使用。
 
-#### 预览旧 GHCR 镜像
+#### 删除旧 GHCR 镜像
 
 ```yaml
-- name: Preview GHCR cleanup
+- name: Cleanup old GHCR images
   if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
@@ -364,12 +364,12 @@ cache-to: type=gha,mode=max
     package: cloud-native-deploy-templates-react-spa
     delete-untagged: true
     validate: true
-    dry-run: true
+    dry-run: false
 ```
 
 逐行说明：
 
-- `- name: Preview GHCR cleanup`定义步骤名称。
+- `- name: Cleanup old GHCR images`定义步骤名称。
 - `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'`阻止 Pull Request改动 GHCR。
 - `uses: dataaxiom/ghcr-cleanup-action@v1`选择清理 Action。
 - `with:`开始提供输入参数。
@@ -377,7 +377,7 @@ cache-to: type=gha,mode=max
 - `package: cloud-native-deploy-templates-react-spa`限制到 React模板包。
 - `delete-untagged: true`选择没有 Docker Tag的 Package 版本。
 - `validate: true`检查多架构镜像是否仍有平台子 Manifest；只警告，不自动修复。
-- `dry-run: true`记录删除计划而不删除；确认日志后再改为 `false`。
+- `dry-run: false`执行真实删除，并记录删除数量与 digest。
 
 `actions/delete-package-versions@v5`提供基本的 Untagged删除规则；`dataaxiom/ghcr-cleanup-action@v1`可以在删除候选前识别 Docker Tag、OCI Image Index、平台 Manifest和 Referrer。
 
@@ -391,11 +391,11 @@ Docker Tag是 `main`等名称；GHCR Package Version是包中的镜像记录；O
 | `exclude-tags` | 高于其他规则保护匹配 Tag及关联完整镜像。 |
 | `keep-n-tagged` | 保留最新 N 个带 Tag镜像，可配合标签规则缩小范围。 |
 | `keep-n-untagged` | 保留最新 N 个 Untagged镜像，不能与 `delete-untagged`同时使用。 |
-| `dry-run` | 模拟删除并记录计划删除数量和 digest，不实际删除。 |
+| `dry-run` | 设置为 `false`时删除已选中的版本，并记录删除数量与 digest。 |
 
 不要为这个模板启用 `delete-ghost-images`、`delete-partial-images`或 `delete-orphaned-images`，除非另有明确需求和评估。现有 concurrency组串行化该包的构建与清理；清理留在 Build and push之后的构建作业中，无需独立作业。VM与 Release使用不同 Package。
 
-工作流授予 `packages: write`。在**Package Settings → Manage Actions access**中把当前仓库设为 **Admin**。同仓库包可由 `GITHUB_TOKEN`使用；跨仓库、通配符和 `expand-packages`需要 Classic PAT，并赋予 `write:packages`和 `delete:packages`。真实删除前，应检查 Action摘要中的 `deleted-count`、`deleted-multi-arch-count`和 digest，确认当前 `main` Index及有效平台 Manifest未被列入，再把 `dry-run: true`改为 `false`。
+工作流授予 `packages: write`。在**Package Settings → Manage Actions access**中把当前仓库设为 **Admin**。同仓库包可由 `GITHUB_TOKEN`使用；跨仓库、通配符和 `expand-packages`需要 Classic PAT，并赋予 `write:packages`和 `delete:packages`。运行后应检查 Action摘要中的 `deleted-count`、`deleted-multi-arch-count`和 digest，确认当前 `main` Index及有效平台 Manifest受到保护。
 
 ## 虚拟机部署
 

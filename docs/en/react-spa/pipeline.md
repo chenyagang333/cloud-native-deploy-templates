@@ -110,7 +110,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Preview GHCR cleanup
+      - name: Cleanup old GHCR images
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
@@ -118,7 +118,7 @@ jobs:
           package: cloud-native-deploy-templates-react-spa
           delete-untagged: true
           validate: true
-          dry-run: true
+          dry-run: false
 
   deploy:
     needs: test-and-build
@@ -216,7 +216,7 @@ env:
 
 `contents: read` allows source checkout. `packages: write` permits GHCR publication. `GHCR_REGISTRY` is shared by the entire workflow.
 
-After uploading the new image, the VM workflow previews GHCR cleanup with `dataaxiom/ghcr-cleanup-action@v1`. It currently has `dry-run: true`, so it reports candidates without deleting them. The release workflow does not run cleanup because SemVer images must be retained.
+After uploading the new image, the VM workflow performs real GHCR cleanup with `dataaxiom/ghcr-cleanup-action@v1`. It has `dry-run: false`, so eligible untagged images are deleted. The release workflow does not run cleanup because SemVer images must be retained.
 
 ## Build and test
 
@@ -350,10 +350,10 @@ cache-to: type=gha,mode=max
   - `head -n 1` keeps only the first line (every tag generated in the same build points to the exact same image digest, so any line refers to the same image).
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"` writes the full image reference in `key=value` format for the `deploy` job.
 
-#### Preview old GHCR images
+#### Delete old GHCR images
 
 ```yaml
-- name: Preview GHCR cleanup
+- name: Cleanup old GHCR images
   if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
   uses: dataaxiom/ghcr-cleanup-action@v1
   with:
@@ -361,12 +361,12 @@ cache-to: type=gha,mode=max
     package: cloud-native-deploy-templates-react-spa
     delete-untagged: true
     validate: true
-    dry-run: true
+    dry-run: false
 ```
 
 Line-by-line:
 
-- `- name: Preview GHCR cleanup` defines the step name.
+- `- name: Cleanup old GHCR images` defines the step name.
 - `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` prevents pull-request runs from mutating GHCR.
 - `uses: dataaxiom/ghcr-cleanup-action@v1` selects the cleanup Action.
 - `with:` starts the input block.
@@ -374,7 +374,7 @@ Line-by-line:
 - `package: cloud-native-deploy-templates-react-spa` limits cleanup to this template's package.
 - `delete-untagged: true` selects Package Versions that have no Docker tag.
 - `validate: true` checks after cleanup whether every multi-architecture image has its platform children. It warns and does not automatically repair incomplete images.
-- `dry-run: true` logs the deletion plan without deleting anything. Change it to `false` only after the log is reviewed.
+- `dry-run: false` performs real deletion and logs the deleted count and digests.
 
 `actions/delete-package-versions@v5` exposes a basic untagged-version delete rule. `dataaxiom/ghcr-cleanup-action@v1` understands Docker tags, OCI Image Indexes, platform manifests, and referrers before deleting candidates.
 
@@ -388,11 +388,11 @@ After the new upload, `main` points to the new index and the previous `main` ind
 | `exclude-tags` | Protects matching tags and whole associated images ahead of every deletion rule. |
 | `keep-n-tagged` | Keeps the newest N tagged images, optionally combined with tag patterns. |
 | `keep-n-untagged` | Keeps the newest N untagged images; cannot be combined with `delete-untagged`. |
-| `dry-run` | Simulates deletion and logs the planned deleted count and digests. |
+| `dry-run` | With `false`, deletes staged versions and logs the deleted count and digests. |
 
 Do not enable `delete-ghost-images`, `delete-partial-images`, or `delete-orphaned-images` for this template without separate evidence and review. The existing concurrency group serializes builds and cleanup for this package. The cleanup remains in the build job after Build and push, so no extra cleanup job is needed. VM and release workflows use separate packages.
 
-The workflow grants `packages: write`. In **Package Settings → Manage Actions access**, grant this repository the **Admin** role. `GITHUB_TOKEN` is sufficient for this same-repository package. Cross-repository cleanup, wildcard package selection, and `expand-packages` require a Classic PAT with `write:packages` and `delete:packages`. Before real deletion, inspect the Action summary for `deleted-count`, `deleted-multi-arch-count`, and deleted digests, especially the current `main` index and its valid platform manifests. Only then change `dry-run: true` to `false`.
+The workflow grants `packages: write`. In **Package Settings → Manage Actions access**, grant this repository the **Admin** role. `GITHUB_TOKEN` is sufficient for this same-repository package. Cross-repository cleanup, wildcard package selection, and `expand-packages` require a Classic PAT with `write:packages` and `delete:packages`. Inspect the Action summary after runs for `deleted-count`, `deleted-multi-arch-count`, and deleted digests, especially the current `main` index and its valid platform manifests.
 
 ## Deployment
 
