@@ -110,13 +110,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
+      - name: Preview GHCR cleanup
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
         with:
-          package-name: cloud-native-deploy-templates-react-spa
-          package-type: container
-          min-versions-to-keep: 0
-          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          package: cloud-native-deploy-templates-react-spa
+          delete-untagged: true
+          validate: true
+          dry-run: true
 
   deploy:
     needs: test-and-build
@@ -214,9 +216,7 @@ env:
 
 `contents: read` allows source checkout. `packages: write` permits GHCR publication. `GHCR_REGISTRY` is shared by the entire workflow.
 
-After pushing the new image, the workflow uses GitHub's official `actions/delete-package-versions@v5` to delete only old **untagged** GHCR versions while keeping all tagged images (such as `main` and formal SemVer releases).
-
-> **Note:** With multi-architecture images or BuildKit attestations, deleting all untagged versions may remove referenced child manifests.
+After uploading the new image, the VM workflow previews GHCR cleanup with `dataaxiom/ghcr-cleanup-action@v1`. It currently has `dry-run: true`, so it reports candidates without deleting them. The release workflow does not run cleanup because SemVer images must be retained.
 
 ## Build and test
 
@@ -350,27 +350,49 @@ cache-to: type=gha,mode=max
   - `head -n 1` keeps only the first line (every tag generated in the same build points to the exact same image digest, so any line refers to the same image).
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"` writes the full image reference in `key=value` format for the `deploy` job.
 
-#### Delete old untagged images
+#### Preview old GHCR images
 
 ```yaml
-- name: Delete old untagged images
-  uses: actions/delete-package-versions@v5
+- name: Preview GHCR cleanup
+  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
   with:
-    package-name: cloud-native-deploy-templates-react-spa
-    package-type: container
-    min-versions-to-keep: 0
-    delete-only-untagged-versions: true
+    token: ${{ secrets.GITHUB_TOKEN }}
+    package: cloud-native-deploy-templates-react-spa
+    delete-untagged: true
+    validate: true
+    dry-run: true
 ```
 
-Always **push the new image first, then delete old untagged images**. When a tag is overwritten, the previous image becomes untagged and can be cleaned up safely. Because cleanup runs after push, the package already exists, so `continue-on-error: true` is not needed.
+Line-by-line:
 
-| Setting | Meaning |
+- `- name: Preview GHCR cleanup` defines the step name.
+- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` prevents pull-request runs from mutating GHCR.
+- `uses: dataaxiom/ghcr-cleanup-action@v1` selects the cleanup Action.
+- `with:` starts the input block.
+- <span v-pre>`token: ${{ secrets.GITHUB_TOKEN }}`</span> authenticates package and registry API operations.
+- `package: cloud-native-deploy-templates-react-spa` limits cleanup to this template's package.
+- `delete-untagged: true` selects Package Versions that have no Docker tag.
+- `validate: true` checks after cleanup whether every multi-architecture image has its platform children. It warns and does not automatically repair incomplete images.
+- `dry-run: true` logs the deletion plan without deleting anything. Change it to `false` only after the log is reviewed.
+
+`actions/delete-package-versions@v5` exposes a basic untagged-version delete rule. `dataaxiom/ghcr-cleanup-action@v1` understands Docker tags, OCI Image Indexes, platform manifests, and referrers before deleting candidates.
+
+A Docker tag is a name such as `main`; a GHCR Package Version is a package record; an OCI Image Index points to `linux/amd64` and `linux/arm64` platform manifests; attestations and cosign objects are associated referrers. Untagged UI rows are not automatically independent deletion targets, because child manifests can belong to an index or referrer graph.
+
+After the new upload, `main` points to the new index and the previous `main` index becomes untagged. The cleanup Action deletes staged Package Versions with their related platform manifests and referrers when appropriate, while protecting indexes and children still referenced by valid tags. `validate: true` does not fix or partially complete indexes.
+
+| Option | Meaning |
 | --- | --- |
-| `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
-| `package-name: cloud-native-deploy-templates-react-spa` | Target GHCR package name |
-| `package-type: container` | Specifies Docker container images |
-| `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
-| `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |
+| `delete-tags` | Deletes matching tags. If the underlying image has another tag, only the matching tag is unlinked. |
+| `exclude-tags` | Protects matching tags and whole associated images ahead of every deletion rule. |
+| `keep-n-tagged` | Keeps the newest N tagged images, optionally combined with tag patterns. |
+| `keep-n-untagged` | Keeps the newest N untagged images; cannot be combined with `delete-untagged`. |
+| `dry-run` | Simulates deletion and logs the planned deleted count and digests. |
+
+Do not enable `delete-ghost-images`, `delete-partial-images`, or `delete-orphaned-images` for this template without separate evidence and review. The existing concurrency group serializes builds and cleanup for this package. The cleanup remains in the build job after Build and push, so no extra cleanup job is needed. VM and release workflows use separate packages.
+
+The workflow grants `packages: write`. In **Package Settings → Manage Actions access**, grant this repository the **Admin** role. `GITHUB_TOKEN` is sufficient for this same-repository package. Cross-repository cleanup, wildcard package selection, and `expand-packages` require a Classic PAT with `write:packages` and `delete:packages`. Before real deletion, inspect the Action summary for `deleted-count`, `deleted-multi-arch-count`, and deleted digests, especially the current `main` index and its valid platform manifests. Only then change `dry-run: true` to `false`.
 
 ## Deployment
 
@@ -481,7 +503,7 @@ Read the script as five small stages:
 
 5. `docker image prune -f` cleans dangling images (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
 
-> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/react-spa-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR and cleans up untagged versions afterward, with no VM deployment.
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/react-spa-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR. It does not delete releases or run GHCR cleanup, and it has no VM deployment.
 
 The top-level `name: cloud-native-deploy-templates-react-spa` in Compose isolates this project from `.NET`. Fixed `container_name` is for stable VM operations; it is not a substitute for Compose project isolation.
 

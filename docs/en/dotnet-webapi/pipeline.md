@@ -100,13 +100,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
+      - name: Preview GHCR cleanup
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
         with:
-          package-name: cloud-native-deploy-templates-dotnet-webapi
-          package-type: container
-          min-versions-to-keep: 0
-          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          package: cloud-native-deploy-templates-dotnet-webapi
+          delete-untagged: true
+          validate: true
+          dry-run: true
 
   deploy:
     needs: test-and-build
@@ -231,9 +233,7 @@ env:
 
 Top-level `env` is available to the whole workflow. Login and image metadata reuse `env.GHCR_REGISTRY` instead of duplicating `ghcr.io`.
 
-After pushing the new image, the workflow uses GitHub's official `actions/delete-package-versions@v5` to delete only old **untagged** GHCR versions while keeping all tagged images (such as `main` and formal SemVer releases).
-
-> **Note:** With multi-architecture images or BuildKit attestations, deleting all untagged versions may remove referenced child manifests.
+After uploading the new image, the VM workflow previews GHCR cleanup with `dataaxiom/ghcr-cleanup-action@v1`. It currently has `dry-run: true`, so it reports candidates without deleting them. The release workflow does not run cleanup because SemVer images must be retained.
 
 ## 3. The `test-and-build` job
 
@@ -396,27 +396,49 @@ tags: |
 - `tags` and `labels` come from the metadata step (`steps.meta.outputs.tags` is a multiline list of full image references; `steps.meta.outputs.labels` is a multiline `key=value` list of OCI metadata labels).
 - `cache-from: type=gha` and `cache-to: type=gha,mode=max` store Docker build-layer cache in the **GHA** (GitHub Actions) cache service; `mode=max` caches intermediate build stages to speed up later builds.
 
-### 3.10 Delete old untagged images
+### 3.10 Preview old GHCR images
 
 ```yaml
-- name: Delete old untagged images
-  uses: actions/delete-package-versions@v5
+- name: Preview GHCR cleanup
+  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+  uses: dataaxiom/ghcr-cleanup-action@v1
   with:
-    package-name: cloud-native-deploy-templates-dotnet-webapi
-    package-type: container
-    min-versions-to-keep: 0
-    delete-only-untagged-versions: true
+    token: ${{ secrets.GITHUB_TOKEN }}
+    package: cloud-native-deploy-templates-dotnet-webapi
+    delete-untagged: true
+    validate: true
+    dry-run: true
 ```
 
-Always **push the new image first, then delete old untagged images**. When a tag is overwritten, the previous image becomes untagged and can be cleaned up safely. Because cleanup runs after push, the package already exists, so `continue-on-error: true` is not needed.
+Line-by-line:
 
-| Setting | Meaning |
+- `- name: Preview GHCR cleanup` defines the displayed cleanup step name.
+- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` means this step runs only after a push or manual run; pull requests do not mutate GHCR.
+- `uses: dataaxiom/ghcr-cleanup-action@v1` selects the cleanup Action.
+- `with:` starts the Action input block.
+- <span v-pre>`token: ${{ secrets.GITHUB_TOKEN }}`</span> supplies the workflow's GitHub token to the GHCR registry and Package API.
+- `package: cloud-native-deploy-templates-dotnet-webapi` limits cleanup to this template's container package.
+- `delete-untagged: true` selects Package Versions that have no Docker tag.
+- `validate: true` performs an informational post-run check that every multi-architecture image still has its platform manifests. It warns but does not automatically repair missing manifests.
+- `dry-run: true` logs the deletion plan and does not change GHCR. Review the workflow summary and logs before changing it to `false`.
+
+`actions/delete-package-versions@v5` can delete an old Package Version by one simple untagged rule. `dataaxiom/ghcr-cleanup-action@v1` understands tags, manifest indexes, platform manifests, and referrers; it only stages Package Versions for deletion after applying the configured rules.
+
+These are different objects: a Docker tag is a name such as `main`; a GHCR Package Version is a registry/package record; an OCI Image Index is a multi-platform manifest; platform manifests are `linux/amd64` and `linux/arm64` children; attestations and cosign records are referrers associated with an image. A tag, or a tag on the index, should not be confused with the untagged UI rows created for child or referrer objects.
+
+After the new upload, `main` points to the new index and the previous `main` index becomes untagged. The cleanup Action removes that old untagged image while protecting current tags and child manifests referenced by valid indexes. When a multi-architecture index is selected for deletion, its child platform images and referrers are included according to the Action's relationship logic. `validate: true` only checks completeness; it does not repair partial images. Do not enable `delete-ghost-images`, `delete-partial-images`, or `delete-orphaned-images` unless their separate behavior is explicitly needed.
+
+| Option | Difference |
 | --- | --- |
-| `uses: actions/delete-package-versions@v5` | Official GitHub Action for deleting package versions |
-| `package-name: cloud-native-deploy-templates-dotnet-webapi` | Target GHCR package name |
-| `package-type: container` | Specifies Docker container images |
-| `min-versions-to-keep: 0` | Does not force extra versions to be kept (combined with the next option, only untagged versions are deleted) |
-| `delete-only-untagged-versions: true` | **Key safeguard**: deletes only untagged images and preserves all tagged images |
+| `delete-tags` | Deletes matching Docker tags. Removing a tag from an image that still has another tag unlinks only that tag. |
+| `exclude-tags` | Always protects matching tags and their associated whole images, ahead of other rules. |
+| `keep-n-tagged` | Keeps the newest N tagged images and can be restricted with `delete-tags` or `exclude-tags`. |
+| `keep-n-untagged` | Keeps the newest N untagged images, whereas `delete-untagged: true` deletes all selected untagged images. |
+| `dry-run` | Reports the plan only. The Job Summary and logs show planned deletion count and digests; no real deletion occurs. |
+
+The workflow's existing concurrency group serializes this package's build and cleanup step. The cleanup step is in the build job after the Build and push step, so the new `main` tag has been applied and the previous index becomes untagged before cleanup runs. No separate cleanup job is needed. Release and VM workflows use separate packages, so their cleanup operations do not compete for the same package.
+
+Package deletion requires `permissions: packages: write` in the workflow. The package owner must also grant this repository **Admin** under **Package Settings → Manage Actions access**. For this same-repository package, a PAT is not required; a classic PAT with `write:packages` and `delete:packages` is needed only for cross-repository wildcard or expanded-package cleanup. Initially review the `deleted-count`, `deleted-multi-arch-count`, and deleted digest plan in the Action summary. Only after confirming that the current `main` index and valid children are not listed should `dry-run` be changed to `false`.
 
 ## 4. The `deploy` job
 
@@ -517,6 +539,6 @@ Read the script in this order:
 
 5. Run `docker image prune -f` (`image prune` removes unused `<none>` dangling images; `-f` skips interactive confirmation).
 
-> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR and cleans up untagged versions afterward, with no VM deployment.
+> **Versioned release images (separate workflow):** Pushing a `v*` Git tag triggers `.github/workflows/dotnet-webapi-release-image.yml`, which only builds and pushes the public SemVer image (<span v-pre>`type=semver,pattern={{version}}`</span>) to GHCR. It does not delete releases or run GHCR cleanup, and it has no VM deployment.
 
 Compose uses `name: cloud-native-deploy-templates-dotnet-webapi`; fixed container names and the network name support VM operations but do not replace project isolation.

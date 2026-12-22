@@ -76,13 +76,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
+      - name: Preview GHCR cleanup
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: dataaxiom/ghcr-cleanup-action@v1
         with:
-          package-name: cloud-native-deploy-templates-react-spa
-          package-type: container
-          min-versions-to-keep: 0
-          delete-only-untagged-versions: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          package: cloud-native-deploy-templates-react-spa
+          delete-untagged: true
+          validate: true
+          dry-run: true
 
   deploy:
     needs: test-and-build

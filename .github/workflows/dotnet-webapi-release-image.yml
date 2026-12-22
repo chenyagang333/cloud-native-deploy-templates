@@ -49,10 +49,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
-        with:
-          package-name: cloud-native-deploy-templates-dotnet-webapi
-          package-type: container
-          min-versions-to-keep: 0
-          delete-only-untagged-versions: true
