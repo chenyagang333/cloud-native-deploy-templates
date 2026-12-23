@@ -88,33 +88,6 @@ jobs:
         run: |
           IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
           echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
-      - name: Delete existing Docker Hub tag
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          IMAGE_REPO: cloud-native-deploy-templates-dotnet-webapi
-          IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-        run: |
-          set -euo pipefail
-          TOKEN="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg password "${DOCKERHUB_TOKEN}" '{username: $username, password: $password}' | curl -sf -X POST -H 'Content-Type: application/json' -d @- 'https://hub.docker.com/v2/users/login/' | jq -r '.token')"
-          if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then
-            echo "Failed to obtain Docker Hub JWT token."
-            exit 1
-          fi
-          HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"
-          case "${HTTP_STATUS}" in
-            204)
-              echo "Deleted existing tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG}."
-              ;;
-            404)
-              echo "Tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} does not exist yet; continuing."
-              ;;
-            *)
-              echo "Failed to delete tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} (HTTP ${HTTP_STATUS})."
-              exit 1
-              ;;
-          esac
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -383,57 +356,6 @@ outputs:
   - `head -n 1`只保留第一行（同一次构建生成的多个 tag 指向同一个镜像内容，取哪一行对应的镜像本质上是一样的）。
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"`把这一行完整镜像地址按 `key=value`格式写入步骤输出，供 `deploy`作业直接使用。
 
-### 3.8.2 删除 Docker Hub 已有标签
-
-```yaml
-- name: Delete existing Docker Hub tag
-  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-  env:
-    DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-    DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-    IMAGE_REPO: cloud-native-deploy-templates-dotnet-webapi
-    IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-  run: |
-    set -euo pipefail
-    TOKEN="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg password "${DOCKERHUB_TOKEN}" '{username: $username, password: $password}' | curl -sf -X POST -H 'Content-Type: application/json' -d @- 'https://hub.docker.com/v2/users/login/' | jq -r '.token')"
-    if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then
-      echo "Failed to obtain Docker Hub JWT token."
-      exit 1
-    fi
-    HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"
-    case "${HTTP_STATUS}" in
-      204)
-        echo "Deleted existing tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG}."
-        ;;
-      404)
-        echo "Tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} does not exist yet; continuing."
-        ;;
-      *)
-        echo "Failed to delete tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} (HTTP ${HTTP_STATUS})."
-        exit 1
-        ;;
-    esac
-```
-
-由于 `docker` CLI 不支持删除 Docker Hub 远程 tag，且 Docker Hub 不支持标准 Registry V2 的 `DELETE /v2/<name>/manifests/<ref>` 接口，该步骤在 `Build and push` **之前**通过 Docker Hub HTTP API 删除当前分支旧 tag：
-
-- `- name: Delete existing Docker Hub tag` 命名删除旧 tag 的步骤。
-- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` 仅在推送和手动触发时执行，避免 Pull Request 删除线上分支标签。
-- `env:` 将凭据和目标信息安全传入 Shell 环境变量：
-  - <span v-pre>`DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}`</span> 从仓库 **Variables** 读取 Docker Hub 命名空间/用户名。
-  - <span v-pre>`DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}`</span> 从仓库 **Secrets** 读取 Personal Access Token（需具备 **Read, Write, & Delete** 权限）。
-  - `IMAGE_REPO: cloud-native-deploy-templates-dotnet-webapi` 指定当前模板在 Docker Hub 上的仓库名。
-  - <span v-pre>`IMAGE_TAG: ${{ steps.image-tag.outputs.value }}`</span> 读取前面步骤计算并清洗后的分支 tag。
-- `run: |` 执行多行 Bash 脚本：
-  - `set -euo pipefail` 遇错即停（`-e`）、未定义变量报错（`-u`）、管道内任一命令失败即整体失败（`-o pipefail`）。
-  - `TOKEN="$(jq -n ... | curl -sf -X POST ... | jq -r '.token')"` 用 `jq -n --arg` 安全构造 JSON 请求体，调用 Docker Hub 登录接口 `https://hub.docker.com/v2/users/login/` 获取响应（`curl -sf` 静音且 HTTP 出错时失败），并用 `jq -r '.token'` 提取 JWT token。
-  - `if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then ... exit 1; fi` 当未获取到有效 JWT token 时直接终止步骤。
-  - `HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"` 携带 JWT token 发送 `DELETE` 请求删除指定 tag，丢弃响应体（`-o /dev/null`）并仅捕获 HTTP 状态码（`-w '%{http_code}'`）。
-  - `case "${HTTP_STATUS}" in` 根据状态码分支处理：
-    - `204)` 表示旧 tag 删除成功，打印提示信息。
-    - `404)` 表示该 tag 尚不存在（如首次推送），打印提示后继续构建推送。
-    - `*)` 表示其他异常状态码（例如 `401`/`403` 权限不足），打印错误状态码并以退出码 `1` 终止步骤。
-
 ### 3.9 构建并发布镜像
 
 ```yaml
@@ -454,6 +376,8 @@ outputs:
 - `push: true`表示构建成功后推送镜像到 Docker Hub（包括 Pull Request 和 Push 事件）。
 - `tags`与 `labels`读取 `meta`步骤输出（`steps.meta.outputs.tags` 是多行完整镜像引用；`steps.meta.outputs.labels` 是多行 `key=value` 的 OCI 元数据标签）。
 - `cache-from: type=gha`与 `cache-to: type=gha,mode=max`使用 **GHA**（GitHub Actions）缓存服务保存 Docker 构建层缓存，`mode=max` 表示尽量缓存所有中间构建阶段，加速后续构建。
+
+> **关于镜像清理**：`dataaxiom/ghcr-cleanup-action@v1` 仅支持 `ghcr.io`，迁移到 Docker Hub 后已移除。如需清理 Docker Hub 旧标签，请在 Docker Hub 仓库保留策略或通过 Docker Hub API 处理。
 
 ## 4. `deploy` 作业
 

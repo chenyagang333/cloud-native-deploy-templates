@@ -20,7 +20,7 @@
 >
 > - `VM_SSH_KEY`：先完成 [SSH 密钥生成与上传](#ssh-key)。
 > - `VM_HOST`、`VM_USER` 和 `VM_SSH_PORT`：从虚拟机的 IP、登录用户名和 SSH 配置中获取。
-> - `DOCKERHUB_TOKEN`：在 Docker Hub 的 **Account Settings** > **Personal access tokens** 中创建具有 **Read, Write, & Delete** 权限的令牌。
+> - `DOCKERHUB_TOKEN`：在 Docker Hub 的 **Account Settings** > **Personal access tokens** 中创建具有 **Read & Write** 权限的令牌。
 > - 本模板的 Docker Hub 镜像为公开（Public），虚拟机拉取镜像**不需要**配置 Docker Hub 凭据。
 
 | Secret | 用途 |
@@ -76,7 +76,7 @@ Docker Hub 新建仓库默认一般为 Public（除非组织默认设为 Private
 1. 登录 [Docker Hub](https://hub.docker.com/)。
 2. 打开 `cloud-native-deploy-templates-react-spa` 仓库。
 3. 进入 **Settings**，确认仓库可见性为 **Public**。
-4. 确保 `DOCKERHUB_TOKEN` 对应的令牌拥有 **Read, Write, & Delete** 权限（用于通过 Docker Hub HTTP API 删除当前分支旧标签）。
+4. 确保 `DOCKERHUB_TOKEN` 对应的令牌拥有 **Read & Write** 权限。
 
 ## Docker 与虚拟机
 

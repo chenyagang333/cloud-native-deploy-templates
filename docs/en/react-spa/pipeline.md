@@ -98,33 +98,6 @@ jobs:
         run: |
           IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
           echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
-      - name: Delete existing Docker Hub tag
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          IMAGE_REPO: cloud-native-deploy-templates-react-spa
-          IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-        run: |
-          set -euo pipefail
-          TOKEN="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg password "${DOCKERHUB_TOKEN}" '{username: $username, password: $password}' | curl -sf -X POST -H 'Content-Type: application/json' -d @- 'https://hub.docker.com/v2/users/login/' | jq -r '.token')"
-          if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then
-            echo "Failed to obtain Docker Hub JWT token."
-            exit 1
-          fi
-          HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"
-          case "${HTTP_STATUS}" in
-            204)
-              echo "Deleted existing tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG}."
-              ;;
-            404)
-              echo "Tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} does not exist yet; continuing."
-              ;;
-            *)
-              echo "Failed to delete tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} (HTTP ${HTTP_STATUS})."
-              exit 1
-              ;;
-          esac
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
@@ -380,56 +353,7 @@ cache-to: type=gha,mode=max
   - `head -n 1` keeps only the first line (every tag generated in the same build points to the exact same image digest, so any line refers to the same image).
 - `echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"` writes the full image reference in `key=value` format for the `deploy` job.
 
-#### Delete the existing Docker Hub tag
-
-```yaml
-- name: Delete existing Docker Hub tag
-  if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-  env:
-    DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-    DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-    IMAGE_REPO: cloud-native-deploy-templates-react-spa
-    IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-  run: |
-    set -euo pipefail
-    TOKEN="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg password "${DOCKERHUB_TOKEN}" '{username: $username, password: $password}' | curl -sf -X POST -H 'Content-Type: application/json' -d @- 'https://hub.docker.com/v2/users/login/' | jq -r '.token')"
-    if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then
-      echo "Failed to obtain Docker Hub JWT token."
-      exit 1
-    fi
-    HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"
-    case "${HTTP_STATUS}" in
-      204)
-        echo "Deleted existing tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG}."
-        ;;
-      404)
-        echo "Tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} does not exist yet; continuing."
-        ;;
-      *)
-        echo "Failed to delete tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} (HTTP ${HTTP_STATUS})."
-        exit 1
-        ;;
-    esac
-```
-
-Because `docker` CLI does not support deleting remote Docker Hub tags and Docker Hub does not support the standard Registry V2 `DELETE /v2/<name>/manifests/<ref>` endpoint, this step calls the Docker Hub HTTP API **before** `Build and push`:
-
-- `- name: Delete existing Docker Hub tag` names the cleanup step.
-- `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'` runs tag deletion only on pushes and manual runs, not on pull requests.
-- `env:` passes credentials and target coordinates safely into the shell:
-  - <span v-pre>`DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}`</span> provides the Docker Hub namespace/username from repository **Variables**.
-  - <span v-pre>`DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}`</span> provides the Personal Access Token from repository **Secrets** (it must have **Read, Write, & Delete** scope).
-  - `IMAGE_REPO: cloud-native-deploy-templates-react-spa` selects this template's Docker Hub repository name.
-  - <span v-pre>`IMAGE_TAG: ${{ steps.image-tag.outputs.value }}`</span> selects the sanitized branch tag computed earlier.
-- `run: |` executes the indented multiline Bash script:
-  - `set -euo pipefail` exits on command error (`-e`), unset variables (`-u`), or pipeline failures (`-o pipefail`).
-  - `TOKEN="$(jq -n ... | curl -sf -X POST ... | jq -r '.token')"` safely encodes `username` and `password` as JSON with `jq -n --arg`, sends it to Docker Hub's login endpoint `https://hub.docker.com/v2/users/login/` via `curl -sf` (silent, fail on HTTP errors), and extracts the `.token` string with `jq -r`.
-  - `if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then ... exit 1; fi` stops the job if no valid JWT token was returned.
-  - `HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"` sends an authenticated `DELETE` request to remove the existing branch tag, discards the response body (`-o /dev/null`), and captures only the HTTP status code (`-w '%{http_code}'`).
-  - `case "${HTTP_STATUS}" in` handles the response status:
-    - `204)` prints confirmation when the existing tag was deleted.
-    - `404)` prints a message and continues on the first run when the tag does not exist yet.
-    - `*)` prints the unexpected HTTP status (for example `401` or `403` when the token lacks Delete permission) and exits with `1` to fail the step.
+> **Note on image cleanup:** `dataaxiom/ghcr-cleanup-action@v1` only supports `ghcr.io` and was removed when migrating to Docker Hub. Manage old Docker Hub tags via Docker Hub's retention settings or the Docker Hub API if needed.
 
 ## Deployment
 

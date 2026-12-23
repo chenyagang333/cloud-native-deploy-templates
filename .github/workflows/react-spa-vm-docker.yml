@@ -64,33 +64,6 @@ jobs:
         run: |
           IMAGE="$(printf '%s\n' "${META_TAGS}" | head -n 1)"
           echo "value=${IMAGE}" >> "$GITHUB_OUTPUT"
-      - name: Delete existing Docker Hub tag
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          IMAGE_REPO: cloud-native-deploy-templates-react-spa
-          IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-        run: |
-          set -euo pipefail
-          TOKEN="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg password "${DOCKERHUB_TOKEN}" '{username: $username, password: $password}' | curl -sf -X POST -H 'Content-Type: application/json' -d @- 'https://hub.docker.com/v2/users/login/' | jq -r '.token')"
-          if [ -z "${TOKEN}" ] || [ "${TOKEN}" = "null" ]; then
-            echo "Failed to obtain Docker Hub JWT token."
-            exit 1
-          fi
-          HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: JWT ${TOKEN}" "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}/")"
-          case "${HTTP_STATUS}" in
-            204)
-              echo "Deleted existing tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG}."
-              ;;
-            404)
-              echo "Tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} does not exist yet; continuing."
-              ;;
-            *)
-              echo "Failed to delete tag ${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${IMAGE_TAG} (HTTP ${HTTP_STATUS})."
-              exit 1
-              ;;
-          esac
       - name: Build and push
         uses: docker/build-push-action@v7.4.0
         with:
