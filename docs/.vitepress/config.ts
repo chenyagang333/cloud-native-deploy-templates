@@ -24,26 +24,6 @@ export default defineConfig({
     ['meta', { property: 'og:description', content: ogDescription }],
     ['meta', { property: 'og:site_name', content: 'Cloud Native Deploy Templates' }],
     ['meta', { name: 'theme-color', content: '#6b1eb9' }],
-    [
-      'script',
-      {},
-      `(() => {
-        const path = window.location.pathname
-        let target
-
-        if (path === '/zh' || path.startsWith('/zh/')) {
-          target = path.replace(/^\\/zh(?=\\/|$)/, '/zh-cn')
-        } else if (path === '/en' || path.startsWith('/en/')) {
-          target = path.replace(/^\\/en(?=\\/|$)/, '/en-us')
-        } else if (!path.startsWith('/en-us/') && path !== '/en-us' && !path.startsWith('/zh-cn/') && path !== '/zh-cn') {
-          target = '/en-us' + (path.startsWith('/') ? path : '/' + path)
-        }
-
-        if (target) {
-          window.location.replace(target + window.location.search + window.location.hash)
-        }
-      })()`,
-    ],
   ],
 
   themeConfig: {
@@ -143,6 +123,29 @@ export default defineConfig({
     const pagePath = ctx.page
       .replace(/(^|\/)index\.md$/, '$1')
       .replace(/\.md$/, '')
+
+    if (ctx.page === '404.md') {
+      ctx.head.push([
+        'script',
+        {},
+        `(() => {
+          const path = window.location.pathname
+          let target
+
+          if (path === '/zh' || path.startsWith('/zh/')) {
+            target = path.replace(/^\\/zh(?=\\/|$)/, '/zh-cn')
+          } else if (path === '/en' || path.startsWith('/en/')) {
+            target = path.replace(/^\\/en(?=\\/|$)/, '/en-us')
+          } else if (!path.startsWith('/en-us/') && path !== '/en-us' && !path.startsWith('/zh-cn/') && path !== '/zh-cn') {
+            target = '/en-us' + (path.startsWith('/') ? path : '/' + path)
+          }
+
+          if (target) {
+            window.location.replace(target + window.location.search + window.location.hash)
+          }
+        })()`,
+      ])
+    }
 
     if (pagePath !== '404') {
       const canonicalUrl = pagePath ? `${ogUrl}/${pagePath}` : `${ogUrl}/`
