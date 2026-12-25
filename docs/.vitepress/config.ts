@@ -136,7 +136,7 @@ export default defineConfig({
   vite: {
     plugins: [
       llmstxt({
-        ignoreFiles: ['index.md', 'en-us/index.md', 'zh-cn/index.md'],
+        ignoreFiles: ['404.md', 'index.md', 'en-us/index.md', 'zh-cn/index.md'],
         description: ogDescription,
       }),
     ],
