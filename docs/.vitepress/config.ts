@@ -124,6 +124,29 @@ export default defineConfig({
       .replace(/(^|\/)index\.md$/, '$1')
       .replace(/\.md$/, '')
 
+    if (ctx.page === '404.md') {
+      ctx.head.push([
+        'script',
+        {},
+        `(() => {
+          const path = window.location.pathname
+          let target
+
+          if (path === '/zh' || path.startsWith('/zh/')) {
+            target = path.replace(/^\\/zh(?=\\/|$)/, '/zh-cn')
+          } else if (path === '/en' || path.startsWith('/en/')) {
+            target = path.replace(/^\\/en(?=\\/|$)/, '/en-us')
+          } else if (!path.startsWith('/en-us/') && path !== '/en-us' && !path.startsWith('/zh-cn/') && path !== '/zh-cn') {
+            target = '/en-us' + (path.startsWith('/') ? path : '/' + path)
+          }
+
+          if (target) {
+            window.location.replace(target + window.location.search + window.location.hash)
+          }
+        })()`,
+      ])
+    }
+
     if (pagePath !== '404') {
       const canonicalUrl = pagePath ? `${ogUrl}/${pagePath}` : `${ogUrl}/`
       ctx.head.push(
