@@ -21,15 +21,15 @@ export interface HomeLocaleContent {
   }
 }
 
-export const homeContent: Record<'en' | 'zh', HomeLocaleContent> = {
-  en: {
+export const homeContent: Record<'en-us' | 'zh-cn', HomeLocaleContent> = {
+  'en-us': {
     heroTitle: 'Deploy templates from source to VM',
     heroSubtitle:
       'Explore reusable Docker and VM deployment templates for .NET, React, and future application stacks.',
     searchPlaceholder: 'Search deployment templates...',
     searchButton: 'Search',
     sectionHeading: 'All templates',
-    categories: categories.en,
+    categories: categories['en-us'],
     footer: {
       resourcesTitle: 'Related resource',
       resources: [
@@ -43,14 +43,14 @@ export const homeContent: Record<'en' | 'zh', HomeLocaleContent> = {
       copyright: '© 2026-present Cloud Native Deploy Templates.',
     },
   },
-  zh: {
+  'zh-cn': {
     heroTitle: '从源码到虚拟机部署模板',
     heroSubtitle:
       '浏览可复用的 Docker 与虚拟机部署模板，覆盖 .NET、React 和未来应用栈。',
     searchPlaceholder: '搜索部署模板...',
     searchButton: '搜索',
     sectionHeading: '全部模板',
-    categories: categories.zh,
+    categories: categories['zh-cn'],
     footer: {
       resourcesTitle: '相关资源',
       resources: [

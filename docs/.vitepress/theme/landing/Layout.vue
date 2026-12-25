@@ -8,7 +8,7 @@ import ResourceCards from './ResourceCards.vue'
 const { lang } = useData()
 
 const content = computed(() =>
-  lang.value.startsWith('zh') ? homeContent.zh : homeContent.en,
+  lang.value.startsWith('zh') ? homeContent['zh-cn'] : homeContent['en-us'],
 )
 </script>
 

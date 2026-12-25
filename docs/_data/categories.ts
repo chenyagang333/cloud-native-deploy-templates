@@ -17,8 +17,8 @@ export const ICONS = {
   logo: '/logo.webp',
 } as const
 
-export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
-  en: [
+export const categories: Record<'en-us' | 'zh-cn', CategoryDefinition[]> = {
+  'en-us': [
     {
       id: 'dotnet-webapi',
       title: '.NET WebAPI',
@@ -66,26 +66,26 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       ],
     },
   ],
-  zh: [
+  'zh-cn': [
     {
       id: 'dotnet-webapi',
       title: '.NET WebAPI',
       description: '独立的 Docker 与 Linux 虚拟机部署模板，包含 Nginx 反向代理。',
       iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
-      link: '/zh/dotnet-webapi/',
+      link: '/zh-cn/dotnet-webapi/',
       emptyText: '暂无 .NET WebAPI 模板内容。',
       products: [
         {
           iconUrl: undefined,
           title: '.NET WebAPI',
           subtitle: '架构、配置、Docker、Nginx、GitHub Actions 与虚拟机部署。',
-          link: '/zh/dotnet-webapi/',
+          link: '/zh-cn/dotnet-webapi/',
           pages: [
-            { title: '模板概览', link: '/zh/dotnet-webapi/' },
-            { title: '部署文件讲解', link: '/zh/dotnet-webapi/deployment-files' },
-            { title: '流水线讲解', link: '/zh/dotnet-webapi/pipeline' },
-            { title: '配置指南', link: '/zh/dotnet-webapi/configuration' },
+            { title: '模板概览', link: '/zh-cn/dotnet-webapi/' },
+            { title: '部署文件讲解', link: '/zh-cn/dotnet-webapi/deployment-files' },
+            { title: '流水线讲解', link: '/zh-cn/dotnet-webapi/pipeline' },
+            { title: '配置指南', link: '/zh-cn/dotnet-webapi/configuration' },
           ],
         },
       ],
@@ -96,19 +96,19 @@ export const categories: Record<'en' | 'zh', CategoryDefinition[]> = {
       description: '独立的 React 与 Nginx Docker Linux 虚拟机部署模板。',
       iconUrl: undefined,
       officialUrl: 'https://github.com/chenyagang333/cloud-native-deploy-templates',
-      link: '/zh/react-spa/',
+      link: '/zh-cn/react-spa/',
       emptyText: '暂无 React SPA 模板内容。',
       products: [
         {
           iconUrl: undefined,
           title: 'React SPA',
           subtitle: '架构、配置、Docker、GitHub Actions 与虚拟机部署。',
-          link: '/zh/react-spa/',
+          link: '/zh-cn/react-spa/',
           pages: [
-            { title: '模板概览', link: '/zh/react-spa/' },
-            { title: '部署文件讲解', link: '/zh/react-spa/deployment-files' },
-            { title: '流水线讲解', link: '/zh/react-spa/pipeline' },
-            { title: '配置指南', link: '/zh/react-spa/configuration' },
+            { title: '模板概览', link: '/zh-cn/react-spa/' },
+            { title: '部署文件讲解', link: '/zh-cn/react-spa/deployment-files' },
+            { title: '流水线讲解', link: '/zh-cn/react-spa/pipeline' },
+            { title: '配置指南', link: '/zh-cn/react-spa/configuration' },
           ],
         },
       ],

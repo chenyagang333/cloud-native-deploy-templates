@@ -8,7 +8,7 @@ import LazyIcon from '../components/LazyIcon.vue'
 const { lang } = useData()
 
 const footer = computed(() =>
-  lang.value.startsWith('zh') ? homeContent.zh.footer : homeContent.en.footer,
+  lang.value.startsWith('zh') ? homeContent['zh-cn'].footer : homeContent['en-us'].footer,
 )
 </script>
 

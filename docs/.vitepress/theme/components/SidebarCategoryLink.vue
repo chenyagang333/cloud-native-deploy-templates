@@ -9,7 +9,7 @@ const route = useRoute();
 
 const activeCategory = computed(() => {
   const isZh = lang.value.startsWith("zh");
-  const list = isZh ? categories.zh : categories.en;
+  const list = isZh ? categories['zh-cn'] : categories['en-us'];
   const currentPath = route.path;
 
   return (

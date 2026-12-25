@@ -12,7 +12,7 @@ export default defineConfig({
   description: ogDescription,
   cleanUrls: true,
   rewrites: {
-    'en/:rest*': ':rest*',
+    'en-us/:rest*': ':rest*',
   },
 
   sitemap: {
@@ -47,7 +47,7 @@ export default defineConfig({
               },
             },
           },
-          zh: {
+          'zh-cn': {
             translations: {
               button: {
                 buttonText: '搜索',
@@ -90,10 +90,10 @@ export default defineConfig({
         sidebar: enSidebar,
       },
     },
-    zh: {
+    'zh-cn': {
       label: '简体中文',
       lang: 'zh-CN',
-      link: '/zh/',
+      link: '/zh-cn/',
       title: '云原生部署模板',
       description: '产品文档、技术学习记录、培训与常见问题',
       themeConfig: {
@@ -138,7 +138,7 @@ export default defineConfig({
   vite: {
     plugins: [
       llmstxt({
-        ignoreFiles: ['en/index.md', 'zh/index.md'],
+        ignoreFiles: ['en-us/index.md', 'zh-cn/index.md'],
         description: ogDescription,
       }),
     ],

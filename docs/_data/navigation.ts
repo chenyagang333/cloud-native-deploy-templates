@@ -1,11 +1,11 @@
 import type { DefaultTheme } from 'vitepress'
 import { categories } from './categories.ts'
 
-function buildNav(locale: 'en' | 'zh'): DefaultTheme.NavItem[] {
+function buildNav(locale: 'en-us' | 'zh-cn'): DefaultTheme.NavItem[] {
   const templates = categories[locale]
   return [
     {
-      text: locale === 'zh' ? '模板' : 'Templates',
+      text: locale === 'zh-cn' ? '模板' : 'Templates',
       items: templates.map((cat) => ({
         text: cat.title,
         link: cat.link,
@@ -16,11 +16,11 @@ function buildNav(locale: 'en' | 'zh'): DefaultTheme.NavItem[] {
 }
 
 function getItemPrefix(link: string): string {
-  const match = link.match(/^(\/(?:zh\/)?[^/]+\/[^/]+\/)/)
+  const match = link.match(/^(\/(?:zh-cn\/)?[^/]+\/[^/]+\/)/)
   return match ? match[1] : link
 }
 
-function buildSidebar(locale: 'en' | 'zh'): DefaultTheme.Sidebar {
+function buildSidebar(locale: 'en-us' | 'zh-cn'): DefaultTheme.Sidebar {
   const result: DefaultTheme.Sidebar = {}
   for (const cat of categories[locale]) {
     for (const product of cat.products) {
@@ -39,8 +39,8 @@ function buildSidebar(locale: 'en' | 'zh'): DefaultTheme.Sidebar {
   return result
 }
 
-export const enNav: DefaultTheme.NavItem[] = buildNav('en')
-export const zhNav: DefaultTheme.NavItem[] = buildNav('zh')
+export const enNav: DefaultTheme.NavItem[] = buildNav('en-us')
+export const zhNav: DefaultTheme.NavItem[] = buildNav('zh-cn')
 
-export const enSidebar: DefaultTheme.Sidebar = buildSidebar('en')
-export const zhSidebar: DefaultTheme.Sidebar = buildSidebar('zh')
+export const enSidebar: DefaultTheme.Sidebar = buildSidebar('en-us')
+export const zhSidebar: DefaultTheme.Sidebar = buildSidebar('zh-cn')

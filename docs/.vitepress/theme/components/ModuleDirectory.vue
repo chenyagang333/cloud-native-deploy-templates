@@ -13,7 +13,7 @@ const props = defineProps<{
 const { lang } = useData();
 
 const activeCategory = computed(() => {
-  const list = lang.value.startsWith("zh") ? categories.zh : categories.en;
+  const list = lang.value.startsWith("zh") ? categories['zh-cn'] : categories['en-us'];
   return list.find((c) => c.id === props.category) ?? list[0];
 });
 </script>
