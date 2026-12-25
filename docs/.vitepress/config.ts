@@ -120,11 +120,11 @@ export default defineConfig({
   },
 
   transformHead(ctx) {
-    const pagePath = ctx.page
+    const path = ctx.page
       .replace(/(^|\/)index\.md$/, '$1')
       .replace(/\.md$/, '')
 
-    if (ctx.page === '404.md') {
+    if (path === '404') {
       ctx.head.push([
         'script',
         {},
@@ -146,7 +146,7 @@ export default defineConfig({
         })()`,
       ])
     } else {
-      const canonicalUrl = pagePath ? `${ogUrl}/${pagePath}` : `${ogUrl}/`
+      const canonicalUrl = path ? `${ogUrl}/${path}` : ogUrl
       ctx.head.push(
         ['link', { rel: 'canonical', href: canonicalUrl }],
         ['meta', { property: 'og:title', content: ctx.pageData.title }],
