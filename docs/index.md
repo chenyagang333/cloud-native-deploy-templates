@@ -4,9 +4,7 @@ title: Home
 ---
 
 <script setup>
-import { onMounted } from 'vue'
-
-onMounted(() => {
-  window.location.replace('/en-us/')
-})
+import Home from './.vitepress/theme/landing/Layout.vue'
 </script>
+
+<Home />
