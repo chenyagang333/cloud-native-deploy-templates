@@ -16,7 +16,7 @@ function buildNav(locale: 'en-us' | 'zh-cn'): DefaultTheme.NavItem[] {
 }
 
 function getItemPrefix(link: string): string {
-  const match = link.match(/^(\/(?:zh-cn\/)?[^/]+\/[^/]+\/)/)
+  const match = link.match(/^(\/(?:en-us\/|zh-cn\/)?[^/]+\/[^/]+\/)/)
   return match ? match[1] : link
 }
 

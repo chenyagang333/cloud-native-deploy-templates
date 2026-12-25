@@ -11,9 +11,6 @@ export default defineConfig({
   title: 'Cloud Native Deploy Templates',
   description: ogDescription,
   cleanUrls: true,
-  rewrites: {
-    'en-us/:rest*': ':rest*',
-  },
 
   sitemap: {
     hostname: `${ogUrl}/`,
@@ -85,6 +82,7 @@ export default defineConfig({
     root: {
       label: 'English',
       lang: 'en-US',
+      link: '/en-us/',
       themeConfig: {
         nav: enNav,
         sidebar: enSidebar,
@@ -138,7 +136,7 @@ export default defineConfig({
   vite: {
     plugins: [
       llmstxt({
-        ignoreFiles: ['en-us/index.md', 'zh-cn/index.md'],
+        ignoreFiles: ['index.md', 'en-us/index.md', 'zh-cn/index.md'],
         description: ogDescription,
       }),
     ],
