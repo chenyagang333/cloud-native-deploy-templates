@@ -145,7 +145,7 @@ export default defineConfig({
           }
         })()`,
       ])
-    } else if (pagePath !== '404') {
+    } else {
       const canonicalUrl = pagePath ? `${ogUrl}/${pagePath}` : `${ogUrl}/`
       ctx.head.push(
         ['link', { rel: 'canonical', href: canonicalUrl }],
